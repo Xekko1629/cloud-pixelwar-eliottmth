@@ -37,7 +37,7 @@ flowchart LR
 
 ## Lancer le déploiement et revenir en arrière
 
-Même workflow `Deploy` (dev seulement). Le plan serverless doit montrer deux
+Même workflow `Deploy` (dev ; prd depuis le 30/11, voir [déploiement](deployment.md#ouvrir-lapplication-en-prd)). Le plan serverless doit montrer deux
 fonctions et leurs comptes créés, et un droit publisher ajouté sur `pixel-draw` ;
 le plan gateway, une nouvelle configuration d'API.
 

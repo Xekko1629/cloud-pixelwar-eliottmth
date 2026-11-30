@@ -117,15 +117,15 @@ run "web_api_exports_two_proxies" {
   }
 }
 
-run "never_in_prd" {
+run "same_path_in_prd" {
   command = plan
   variables {
     environment    = "prd"
     enable_web_api = true
   }
   assert {
-    condition     = length(module.web_proxy) == 0 && length(module.tile_reader) == 0
-    error_message = "The web path depends on the dev-only /draw pipeline for now."
+    condition     = length(module.web_proxy) == 1 && length(module.tile_reader) == 1 && length(module.quota_reserver) == 1
+    error_message = "prd gets the web path as soon as its /draw pipeline is delivered, as dev."
   }
 }
 

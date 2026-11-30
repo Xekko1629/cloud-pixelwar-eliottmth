@@ -53,17 +53,17 @@ output "gateway_contract" {
 
   precondition {
     condition     = !local.discord_proxy_routed || local.discord_delivery_enabled
-    error_message = "Create the dev Discord pipeline and enable authenticated delivery before routing Gateway traffic to the proxy."
+    error_message = "Create the Discord pipeline and enable authenticated delivery before routing Gateway traffic to the proxy."
   }
 
   precondition {
-    condition     = var.environment != "dev" || !var.enable_discord_delivery || local.discord_pipeline_enabled
-    error_message = "Create the dev Discord pipeline before enabling delivery."
+    condition     = !var.enable_discord_delivery || local.discord_pipeline_enabled
+    error_message = "Create the Discord pipeline before enabling delivery."
   }
 
   precondition {
-    condition     = !var.enable_web_api || var.environment != "dev" || local.discord_delivery_enabled
-    error_message = "The web API publishes to pixel-draw: enable the dev pipeline and its delivery first."
+    condition     = !var.enable_web_api || local.discord_delivery_enabled
+    error_message = "The web API publishes to pixel-draw: enable the pipeline and its delivery first."
   }
 }
 

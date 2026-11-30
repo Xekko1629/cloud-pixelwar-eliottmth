@@ -232,6 +232,31 @@ enregistré et une commande métier fonctionnelle.
 5. Suivre les approbations GitHub configurées et les plans d'apply de chaque stack.
    Vérifier ensuite les services prd et les intégrations externes correspondantes.
 
+### Ouvrir l'application en prd
+
+Jusqu'au 30/11, les parcours Discord et web étaient réservés à dev dans
+`infra/serverless` : la prd n'avait que le `frontend` et Grafana. `prd.tfvars` active
+maintenant les mêmes parcours que dev (sauf la sonde hello). Avant le premier apply
+prd, hors Terraform et sans jamais afficher une valeur :
+
+1. **Application Discord prd**, distincte de celle de dev (étape 5).
+2. **Version 1 activée** de chaque secret lu par `infra/serverless`, dans le projet
+   `cloud-pixelwar-prod` : `discord-application-id`, `discord-public-key`,
+   `discord-oauth-client-secret`, `admin-allowlist` (`{"user_ids": [], "role_ids": []}`
+   avec les admins prd). Contrôle sans lire la valeur :
+   `gcloud secrets versions describe 1 --secret=<id> --project=cloud-pixelwar-prod --format='value(state)'`
+   doit répondre `ENABLED`.
+3. Lire le plan prd de la PR : création des fonctions, topics, abonnements, alertes,
+   bucket, Security Rules et clé API, **sans suppression ni remplacement**.
+
+Après l'apply (tag de release), dans l'application Discord prd :
+
+4. **Interactions Endpoint URL** : `<gateway_url prd>/discord/interactions`.
+5. **Redirect OAuth** : `https://frontend-<numéro du projet prd>.europe-west1.run.app/auth/callback`
+   (output `frontend_origin` du stack serverless).
+6. **Commandes** : [procédure dédiée](discord-commands.md) avec `APP_ENV=prd`.
+7. Smoke test : connexion web, un pixel web, un `/draw` Discord, `/get`.
+
 Chaque environnement construit les sources depuis le commit de release selon
 ADR-0009 ; les archives ne sont pas promues par copie entre projets. Cloud Build
 installe les dépendances depuis le manifeste généré, sans lockfile de déploiement.

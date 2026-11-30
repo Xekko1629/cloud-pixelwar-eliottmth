@@ -308,7 +308,7 @@ run "rollback_keeps_pipeline" {
   }
 }
 
-run "never_create_in_prd_even_with_flags" {
+run "prd_gets_the_same_path_but_never_the_probe" {
   command = plan
   variables {
     environment             = "prd"
@@ -319,13 +319,26 @@ run "never_create_in_prd_even_with_flags" {
   }
   assert {
     condition = (
-      length(module.discord_proxy) == 0 && length(module.command_worker) == 0 &&
-      length(module.draw_worker) == 0 && length(module.discord_notifier) == 0 &&
-      length(module.pixel_draw) == 0 && length(module.command_worker_subscription) == 0 &&
-      length(google_service_account_iam_member.push_token_creator) == 0 &&
-      length(output.gateway_contract.backends) == 0
+      length(module.discord_proxy) == 1 && length(module.command_worker) == 1 &&
+      length(module.draw_worker) == 1 && length(module.discord_notifier) == 1 &&
+      length(module.pixel_draw) == 1 && length(module.command_worker_subscription) == 1 &&
+      length(google_monitoring_alert_policy.dlq_not_empty) == 1 &&
+      length(module.discord_hello) == 0 &&
+      output.gateway_contract.backends.discord.function_name == "discord-proxy"
     )
-    error_message = "Dev-only guards must override all opt-in flags in prd."
+    error_message = "prd runs the /draw path with the same flags as dev; the hello probe stays dev-only."
+  }
+}
+
+run "prd_creates_nothing_without_the_flags" {
+  command = plan
+  variables { environment = "prd" }
+  assert {
+    condition = (
+      length(module.discord_proxy) == 0 && length(module.draw_worker) == 0 &&
+      length(module.pixel_draw) == 0 && length(output.gateway_contract.backends) == 0
+    )
+    error_message = "Every path stays opt-in in prd: prd.tfvars enables them explicitly."
   }
 }
 
