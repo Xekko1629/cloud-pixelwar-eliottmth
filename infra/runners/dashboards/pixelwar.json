@@ -1,0 +1,838 @@
+{
+  "uid": "pixelwar",
+  "title": "Pixel War",
+  "tags": [
+    "pixelwar"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "annotations": {
+    "list": []
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "app_project",
+        "label": "Projet de l'application",
+        "type": "custom",
+        "query": "cloud-pixelwar-dev,cloud-pixelwar-prod",
+        "current": {
+          "text": "cloud-pixelwar-dev",
+          "value": "cloud-pixelwar-dev",
+          "selected": true
+        },
+        "options": [
+          {
+            "text": "cloud-pixelwar-dev",
+            "value": "cloud-pixelwar-dev",
+            "selected": true
+          },
+          {
+            "text": "cloud-pixelwar-prod",
+            "value": "cloud-pixelwar-prod",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 100,
+      "type": "row",
+      "title": "Application",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Requêtes par seconde, par proxy",
+      "description": "Requêtes des utilisateurs. Les workers sont exclus : Pub/Sub les rappelle à chaque relivraison.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\", service_name=~\"discord-proxy|web-proxy|tile-reader|auth-proxy\"}[5m]))",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          },
+          "displayName": "${__field.labels.service_name}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Erreurs par seconde",
+      "description": "5xx : réponses en erreur de toutes les fonctions. Refus : livraisons Pub/Sub refusées à draw-worker, dont les 429 « no available instance », que Cloud Run ne compte pas dans ses requêtes.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\", response_code_class=\"5xx\"}[5m]))",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(rate(pubsub_googleapis_com:subscription_push_request_count{monitored_resource=\"pubsub_subscription\", subscription_id=\"draw-worker\", response_class!=\"ack\"}[5m]))",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          },
+          "displayName": "5xx ${__field.labels.service_name}"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Refus draw-worker"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Dessin",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Attente d'un pixel",
+      "description": "De la demande à l'écriture du pixel (pixelwar.draw.result_age). Une relivraison compte une seconde fois.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(rate({\"pixelwar.draw.result_age_sum\"}[5m])) / sum(rate({\"pixelwar.draw.result_age_count\"}[5m]))",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "histogram_quantile(0.95, sum by (le) (rate({\"pixelwar.draw.result_age_bucket\"}[5m])))",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Moyenne"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "p95"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Pixels traités par seconde",
+      "description": "Pixels écrits. Par instance : total divisé par les instances qui ont écrit. Repères de l'encadrant, par instance : 50 faible, 200 correct, 600 à 2 000 très bien.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(rate({\"pixelwar.draw.result_pixels\", category=\"applied\"}[2m]))",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(rate({\"pixelwar.draw.result_pixels\", category=\"applied\"}[2m])) / count(sum by (instance) (rate({\"pixelwar.draw.result_pixels\", category=\"applied\"}[2m])) > 0)",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Total"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Par instance"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "File de draw-worker",
+      "description": "Messages en attente (gauche) et âge du plus ancien (droite).",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(pubsub_googleapis_com:subscription_num_undelivered_messages{monitored_resource=\"pubsub_subscription\", subscription_id=\"draw-worker\"})",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\", subscription_id=\"draw-worker\"})",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Messages"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Âge du plus ancien"
+              },
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Messages en DLQ",
+      "description": "Actions perdues à traiter à la main : docs/events.md, section 7.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum by (subscription_id) (pubsub_googleapis_com:subscription_num_undelivered_messages{monitored_resource=\"pubsub_subscription\", subscription_id=~\".*-dlq-inspect\"})",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "displayName": "${__field.labels.subscription_id}",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      }
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "Scaling et runners",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Instances draw-worker et nœuds runners",
+      "description": "Ce qui grandit pendant la démonstration : instances Cloud Run de l'application, nœuds GKE de la CI.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(run_googleapis_com:container_instance_count{monitored_resource=\"cloud_run_revision\", service_name=\"draw-worker\"})",
+            "projectName": "$app_project",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "$app_project",
+            "filters": []
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "count(kubernetes_io:node_cpu_allocatable_cores{monitored_resource=\"k8s_node\", cluster_name=\"pixelwar-prd\", node_name=~\"gke-pixelwar-prd-runners-.*\"})",
+            "projectName": "cloud-pixelwar-prod",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "cloud-pixelwar-prod",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Instances draw-worker"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Nœuds runners"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Runners GitHub Actions",
+      "description": "Jobs vus par les listeners ARC. En attente : assignés mais pas encore pris par un runner.",
+      "datasource": {
+        "type": "stackdriver",
+        "uid": "cloud-monitoring"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(max by (name) (gha_running_jobs))",
+            "projectName": "cloud-pixelwar-prod",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "cloud-pixelwar-prod",
+            "filters": []
+          }
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(max by (name) (gha_assigned_jobs)) - sum(max by (name) (gha_running_jobs))",
+            "projectName": "cloud-pixelwar-prod",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "cloud-pixelwar-prod",
+            "filters": []
+          }
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "stackdriver",
+            "uid": "cloud-monitoring"
+          },
+          "queryType": "promQL",
+          "promQLQuery": {
+            "expr": "sum(max by (name) (gha_idle_runners))",
+            "projectName": "cloud-pixelwar-prod",
+            "step": "60s"
+          },
+          "timeSeriesList": {
+            "projectName": "cloud-pixelwar-prod",
+            "filters": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": 180000
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Jobs en cours"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Jobs en attente"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Runners inactifs"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

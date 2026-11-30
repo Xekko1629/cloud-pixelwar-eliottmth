@@ -48,12 +48,18 @@ export interface DrawObservation {
 const outcomes = ['published', 'rejected', 'updated', 'expired', 'skipped_web', 'served', 'error'];
 const reasons = ['none', 'paused', 'rate_limit', 'out_of_bounds', 'expired', 'unknown_interaction', 'batch_budget_exceeded', 'unauthorized', 'network', 'http', 'rate_limited', 'invalid_clock', 'publish', 'processing', 'empty', 'too_large'];
 
+/** Seconds. The SDK defaults jump from 0 to 5: a p95 below 5 s would be a guess (OBS-06). */
+export const RESULT_AGE_BUCKETS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 45, 60, 90, 120, 300];
+
 /** Attempt/result observations, deliberately NOT an exactly-once accounting ledger. */
 export function createFunctionMetrics(meter: Meter) {
   const attempts = meter.createCounter('pixelwar.function.attempts', { unit: '{attempt}', description: 'Validated processing attempts, including redeliveries' });
   const duration = meter.createHistogram('pixelwar.function.duration', { unit: 's', description: 'Validated operation duration before telemetry flush' });
   const resultPixels = meter.createCounter('pixelwar.draw.result_pixels', { unit: '{pixel}', description: 'Pixels in observed results, including replayed results' });
-  const commitAge = meter.createHistogram('pixelwar.draw.result_age', { unit: 's', description: 'Stored commit time minus source creation time, observed on each result' });
+  const commitAge = meter.createHistogram('pixelwar.draw.result_age', {
+    unit: 's', description: 'Stored commit time minus source creation time, observed on each result',
+    advice: { explicitBucketBoundaries: RESULT_AGE_BUCKETS },
+  });
   const notificationAge = meter.createHistogram('pixelwar.notification.age', { unit: 's', description: 'Interaction age at a notification attempt' });
   const labels = (source: PixelSource, outcome: FunctionOutcome, reason: FunctionReason) => {
     if (!['web', 'discord'].includes(source) || !outcomes.includes(outcome) || !reasons.includes(reason)) throw new Error('Invalid metric labels');

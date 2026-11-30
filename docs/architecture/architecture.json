@@ -451,7 +451,8 @@
       "group": "Identités (stack iam)",
       "status": "deployed",
       "terraform": [
-        "iam:google_secret_manager_secret.arc_github_app"
+        "iam:google_secret_manager_secret.arc_github_app",
+        "iam:google_secret_manager_secret.grafana_admin"
       ]
     },
     {
@@ -542,8 +543,21 @@
       "label": "Cloud Monitoring",
       "view": "plateforme",
       "group": "Foundation",
-      "status": "external",
-      "terraform": []
+      "status": "deployed",
+      "terraform": [
+        "runners:helm_release.arc_metrics"
+      ]
+    },
+    {
+      "id": "grafana",
+      "label": "Grafana",
+      "view": "plateforme",
+      "group": "Foundation",
+      "status": "deployed",
+      "terraform": [
+        "runners:helm_release.grafana",
+        "runners:helm_release.grafana_secret"
+      ]
     },
     {
       "id": "application",
@@ -1011,6 +1025,20 @@
       "to": "cluster_monitoring",
       "label": "métriques",
       "kind": "read",
+      "status": "deployed"
+    },
+    {
+      "from": "cluster_monitoring",
+      "to": "grafana",
+      "label": "PromQL",
+      "kind": "read",
+      "status": "deployed"
+    },
+    {
+      "from": "eso",
+      "to": "grafana",
+      "label": "secret k8s",
+      "kind": "secret",
       "status": "deployed"
     }
   ]

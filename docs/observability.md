@@ -277,7 +277,7 @@ pour compter ces requêtes, en complément des tentatives métier instrumentées
 | `pixelwar.function.attempts` | Tentatives de traitement de messages validés, retries inclus | `source`, `outcome`, `reason` |
 | `pixelwar.function.duration` | Durée du traitement validé, sans initialisation SDK ni flush | mêmes labels |
 | `pixelwar.draw.result_pixels` | Pixels demandés/appliqués/ignorés dans les résultats observés | mêmes labels + `category` |
-| `pixelwar.draw.result_age` | Date de traitement conservée moins date de demande, en secondes | `source`, `outcome`, `reason` |
+| `pixelwar.draw.result_age` | Date de traitement conservée moins date de demande, en secondes (buckets de 0,1 à 300 s) | `source`, `outcome`, `reason` |
 | `pixelwar.notification.age` | Âge de l'interaction au début d'une tentative de notification | aucun label d'identité |
 
 `outcome` est limité à published/rejected/updated/expired/skipped_web/served/error.
@@ -389,6 +389,60 @@ gcloud logging write pixelwar-alert-test "test du canal" --severity=WARNING --pr
 L'e-mail arrive en général en moins de 5 minutes, à chaque adresse. Une politique
 sur log envoie au plus une notification toutes les 5 minutes et l'incident se ferme
 seul au bout de 30 minutes. Remplacer le projet par `cloud-pixelwar-prod` pour prd.
+
+### Jobs en attente d'un runner (prd)
+
+`infra/runners/monitoring.tf` alerte quand des jobs assignés n'ont pas de runner depuis
+10 minutes. La marche à suivre est dans le champ `documentation` de la politique.
+
+## Runners : métriques ARC (FND-08)
+
+Les listeners ARC exposent leurs métriques sur le port `metrics`
+(`infra/runners/values/controller-prd.yaml`). Managed Service for Prometheus, activé
+explicitement sur le cluster, les collecte toutes les 30 s par un `PodMonitoring`
+(`infra/runners/charts/arc-metrics`). Seules les jauges `gha_assigned_jobs`,
+`gha_running_jobs`, `gha_idle_runners`, `gha_busy_runners`, `gha_desired_runners` et
+`gha_max_runners` sont gardées : les compteurs et histogrammes ont une série par job.
+
+## Grafana (OBS-06)
+
+Un seul dashboard, « Pixel War », de huit panneaux (`infra/runners/dashboards/pixelwar.json`) :
+requêtes, erreurs, attente d'un pixel, pixels par seconde, file, DLQ, instances et nœuds,
+runners. Grafana ne stocke rien : dashboard et source de données sont du code, l'interface
+ne peut pas les modifier. Les alertes restent dans Cloud Monitoring, qui survit au cluster.
+
+- **Source** : Cloud Monitoring, interrogé en PromQL. Elle lit les métriques Google (Cloud Run,
+  Pub/Sub, GKE) et celles de Managed Prometheus (ARC, `pixelwar.*`). Accès par Workload
+  Identity, rôle `monitoring.viewer`, sans clé.
+- **Deux projets** : Grafana tourne en prd, l'application en dev. La variable « Projet de
+  l'application » choisit le projet ; les panneaux runners lisent toujours prd.
+- **Noms** : les métriques OTLP gardent leurs points et se citent entre accolades,
+  `{"pixelwar.draw.result_age_count"}`.
+- **429 « no available instance »** : absents de `run.googleapis.com/request_count`. Le panneau
+  Erreurs les lit dans les livraisons refusées de l'abonnement Pub/Sub `draw-worker`.
+
+### Mettre en service
+
+1. Appliquer `iam` en **prd puis dev** (`just manual prd iam`, `just manual dev iam`) : dev donne
+   un rôle au compte `grafana` de prd, qui doit exister.
+2. Ajouter la valeur de `grafana-admin` dans le projet prd, hors du dépôt
+   ([SECRETS.md](../infra/iam/SECRETS.md)).
+3. Mettre `enable_grafana = true` dans `infra/runners/prd.tfvars`, puis livrer par la pipeline.
+
+### Ouvrir
+
+```sh
+kubectl -n monitoring port-forward svc/grafana 3000:80
+# http://localhost:3000/d/pixelwar
+```
+
+### Panneau vide
+
+Le plugin Cloud Monitoring 12.6.7 (embarqué dans Grafana 13.3.2) renvoie un résultat **vide, sans
+erreur**, quand une requête PromQL échoue. Pour distinguer une absence de données d'un refus :
+dans **Explore**, lancer une requête « Builder », qui affiche l'erreur, puis vérifier le nom de la
+métrique dans Metrics Explorer. Ce plugin plante aussi sur une requête qui ne contient que
+`promQLQuery` : garder `timeSeriesList` dans le JSON (vérifié par les tests de `infra/runners`).
 
 ## Sources (consultées le 29 octobre 2026)
 

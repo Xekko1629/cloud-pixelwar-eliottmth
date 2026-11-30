@@ -27,7 +27,7 @@ Federation, sans clé. L'environnement GitHub sélectionne l'identité :
 | | `container.admin` | Projet, prd seulement | Cluster des runners, CRD et RBAC des charts Helm (`deployer_cluster_roles`). |
 | | `resourcemanager.projectIamAdmin` **sous condition** `modifiedGrantsByRole` | Projet | Ne peut accorder ou retirer que les rôles de `deployer_grantable_roles` : `logging.logWriter`, `monitoring.metricWriter`, `cloudtrace.agent`, `telemetry.tracesWriter`, `datastore.user`, `datastore.viewer`, `artifactregistry.reader`, `storage.objectViewer`. Jamais owner, editor ou un rôle d'admin IAM. |
 | | `deployerSecretIamPolicy` (personnalisé) | Chaque secret applicatif | Donner `secretAccessor` au runtime d'une fonction sur son secret. |
-| | `deployerServiceAccountIamPolicy` (personnalisé), `iam.serviceAccountUser` | `external-secrets` (prd) | Bindings ajoutés par les stacks jetables sur des comptes persistants. Les comptes créés par serverless (invokers, `session-signer`) sont couverts par `iam.serviceAccountAdmin`. |
+| | `deployerServiceAccountIamPolicy` (personnalisé), `iam.serviceAccountUser` | `external-secrets`, `grafana` (prd) | Bindings ajoutés par les stacks jetables sur des comptes persistants. Les comptes créés par serverless (invokers, `session-signer`) sont couverts par `iam.serviceAccountAdmin`. |
 | | `secretmanager.secretAccessor` | Secret `arc-github-app` (prd) | Jeton GitHub App de courte durée pour gérer les variables des runners. |
 | `github-planner` (planner), environnement `<env>-plan` | `viewer`, `firebaserules.viewer`, `serviceusage.apiKeysViewer` | Projet | Plans de PR en lecture seule. Les deux derniers rafraîchissent les Security Rules et la clé d'API du temps réel (ADR-0015), que `viewer` ne lit pas entièrement. |
 | | `plannerResourceIamRead` (personnalisé) : `storage.buckets`, `pubsub.topics`, `pubsub.subscriptions`, `iam.serviceAccounts` `.getIamPolicy` | Projet | Lire les policies que `viewer` ne couvre pas, pour rafraîchir les bindings pendant un plan. |
@@ -84,8 +84,10 @@ Terraform ne les gère pas.
 | Identité | Rôles | Ressource | Justification |
 |---|---|---|---|
 | `gke-nodes` | `logging.logWriter`, `monitoring.metricWriter`, `artifactregistry.reader` | Projet | Logs et métriques des nœuds, téléchargement des images. Les deux pools l'utilisent à la place du compte Compute par défaut. |
-| `external-secrets` | `secretmanager.secretAccessor` | Secret `arc-github-app` | Copier la GitHub App dans le cluster pour ARC. |
+| `external-secrets` | `secretmanager.secretAccessor` | Secrets `arc-github-app`, `grafana-admin` | Copier la GitHub App (ARC) et le compte admin de Grafana dans le cluster. |
 | | `iam.workloadIdentityUser` accordé au KSA `external-secrets/external-secrets` | `external-secrets` | Workload Identity, sans clé. |
+| `grafana` | `monitoring.viewer` | Projets prd et dev | Lire les métriques affichées par Grafana (OBS-06), rien d'autre. |
+| | `iam.workloadIdentityUser` accordé au KSA `monitoring/grafana` | `grafana` | Workload Identity, sans clé. |
 
 ## Accès humains
 
