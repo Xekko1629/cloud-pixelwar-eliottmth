@@ -86,6 +86,53 @@ du service `draw-worker`.
   `draw-worker`, âge du plus vieux message, taille moyenne des groupes
   (`draw.group.committed`) et nombre de `draw.group.fallback`.
 
+## Charge multi-comptes
+
+Avec un seul compte, toutes les instances écrivent les mêmes documents (son
+`users/{uid}`, les mêmes tuiles) : Firestore les sérialise, et plus d'instances
+donnent plus de collisions, pas plus de débit. `loadtest publish` simule plusieurs
+utilisateurs répartis sur la toile, pour mesurer la montée en charge du
+`draw-worker` (§4 du sujet).
+
+```
+loadtest publish ──► Pub/Sub pixel-draw ──► draw-worker ──► Firestore
+```
+
+- **Ce qui est court-circuité :** la gateway, la session OAuth, le `web-proxy` et le
+  `quota-reserver`. Les pixels sont des événements `web` au format exact du
+  `web-proxy` (`webDrawEvents`, vérifié par le `parseDrawPush` du worker dans les
+  tests). Exception assumée à l'[ADR-0017](adr/0017-quota-reserve-avant-publication.md),
+  pour dev et lancée par une personne : seul le `web-proxy` publie des pixels web.
+- **Ce qui est mesuré :** le `draw-worker` et Firestore, là où est le goulot. Le
+  quota n'est pas testé : un pixel web a son quota réservé en amont, le worker ne le
+  compte pas et n'écrit pas `users/{uid}`. Le `web-proxy` reste à mesurer à part.
+- **Comptes synthétiques :** jusqu'à 100 000, uid `900000000000000001` à `900000000000100000`, noms `load-000001`… ; 200 000 pixels au plus par run (événements en mémoire, ids dans le fichier du run) ;
+  chaque compte dessine dans sa zone, sur une grille de comptes espacés de
+  `--spread` pixels (64 : une tuile chacun), en lignes de 20 pixels.
+- **Rythme :** `--rate` pixels par seconde au total, en tranches de 100 ms, comptes
+  entrelacés : chaque instance reçoit un mélange d'utilisateurs.
+- **Garde-fous :** seul `cloud-pixelwar-dev` est accepté ; `plan` montre la zone et
+  la durée sans rien publier ; le fichier du run n'écrase jamais un run précédent ;
+  une erreur de publication n'est jamais recopiée.
+- **Ce qui reste après :** les pixels sur la toile de dev (choisir une zone à
+  l'écart) ; les résultats `processed_events` et les deltas expirent seuls.
+
+Lancement, par Benjamin, avec son identité (`gcloud auth application-default login`) :
+
+```sh
+cd app
+npm run loadtest -- plan --project cloud-pixelwar-dev --accounts 100 --pixels 80 --rate 150 --x 20000 --y 20000 --spread 64
+npm run loadtest -- publish --project cloud-pixelwar-dev --accounts 100 --pixels 80 --rate 150 --x 20000 --y 20000 --spread 64 --out ~/pixelwar-loadtest/multi-5.json
+# File vide, puis la commande gcloud affichée, puis :
+npm run loadtest -- report --run ~/pixelwar-loadtest/multi-5.json --logs ~/pixelwar-loadtest/logs-multi-5.json
+```
+
+Paliers : 2, 5 et 10 instances (`--max-instances`, à refaire après chaque Deploy),
+même charge, file vidée (`seek`) entre deux paliers, une zone nouvelle par palier
+(`--x` décalé) pour que les tuiles de départ soient comparables. Un `--rate`
+au-dessus du débit attendu (150 px/s pour 5 instances) montre le plafond ; à
+comparer : débit, `attempts`, `draw.group.split` et `draw.group.fallback`.
+
 ## Résultats
 
 **27/11, 12:14–12:18 UTC, dev, `89eb0cc`, 2 instances, tracés au pinceau web** (pas

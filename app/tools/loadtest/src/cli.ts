@@ -2,10 +2,15 @@ import { open, readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { logFilter, summarize, type LogEntry } from './report';
 import { sendStrokes, validateSettings, type RunRecord } from './send';
+import {
+  accountStrokes, createLoadPublisher, publishAccounts, validatePublishSettings, type PublishSettings,
+} from './publish';
 
 const USAGE = [
   'Usage:',
   '  loadtest send --strokes N --pixels P --x X --y Y --out RUN.json',
+  '  loadtest plan --project ID --accounts A --pixels P --rate R --x X --y Y --spread S',
+  '  loadtest publish --project ID --accounts A --pixels P --rate R --x X --y Y --spread S --out RUN.json',
   '  loadtest report --run RUN.json --logs LOGS.json',
 ].join('\n');
 
@@ -21,11 +26,48 @@ function options(args: string[], allowed: string[]): Record<string, string> {
 }
 const integer = (value: string) => (/^-?\d+$/.test(value) ? Number(value) : Number.NaN);
 
+const PUBLISH_OPTIONS = ['project', 'accounts', 'pixels', 'rate', 'x', 'y', 'spread'];
+const publishSettings = (values: Record<string, string>): PublishSettings => {
+  const settings = {
+    project: values.project, accounts: integer(values.accounts), pixels: integer(values.pixels), rate: integer(values.rate),
+    x: integer(values.x), y: integer(values.y), spread: integer(values.spread),
+  };
+  validatePublishSettings(settings);
+  return settings;
+};
+
 export async function run(
   args: string[], env: NodeJS.ProcessEnv, print: (message: string) => void = console.log,
-  send: typeof sendStrokes = sendStrokes,
+  send: typeof sendStrokes = sendStrokes, publish: typeof publishAccounts = publishAccounts,
 ): Promise<void> {
   const [command, ...rest] = args;
+  if (command === 'plan') {
+    // Publishes nothing: what `publish` would send, to check zones and duration first.
+    const settings = publishSettings(options(rest, PUBLISH_OPTIONS));
+    const strokes = accountStrokes(settings, 0);
+    const pixels = strokes.flatMap((s) => s.events.map((e) => e.payload.pixels[0]));
+    // A loop, not Math.min(...): 200,000 arguments would overflow the stack.
+    const box = pixels.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), x1: Math.max(b.x1, p.x), y0: Math.min(b.y0, p.y), y1: Math.max(b.y1, p.y) }),
+      { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
+    print(`${settings.accounts} accounts, ${pixels.length} pixels, about ${Math.ceil(pixels.length / settings.rate)} s at ${settings.rate} px/s.`);
+    print(`Area: x ${box.x0}..${box.x1}, y ${box.y0}..${box.y1}; topic pixel-draw of ${settings.project}.`);
+    return;
+  }
+  if (command === 'publish') {
+    const values = options(rest, [...PUBLISH_OPTIONS, 'out']);
+    const settings = publishSettings(values);
+    const file = await open(values.out, 'wx').catch(() => { throw new Error('--out must be a new file.'); });
+    let record: RunRecord;
+    try {
+      record = await publish(settings, { publish: createLoadPublisher(settings.project) });
+      await file.writeFile(`${JSON.stringify(record, null, 2)}\n`);
+    } finally { await file.close(); }
+    const complete = record.results.filter((s) => s.status === 202).length;
+    print(`${complete}/${record.strokes} accounts fully published, ${record.results.reduce((n, s) => n + s.event_ids.length, 0)} pixels published.`);
+    print('Wait until the subscription backlog is empty, then export the draw-worker logs:');
+    print(`gcloud logging read '${logFilter(record)}' --project=${settings.project} --freshness=1h --limit=100000 --format=json > LOGS.json`);
+    return;
+  }
   if (command === 'send') {
     const values = options(rest, ['strokes', 'pixels', 'x', 'y', 'out']);
     const settings = {
