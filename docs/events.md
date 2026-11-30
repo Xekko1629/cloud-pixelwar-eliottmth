@@ -389,10 +389,10 @@ Chaque abonnement pousse vers l'URL `run.app` de son worker, avec un service acc
 | Alerte | Seuil | Origine |
 |---|---|---|
 | DLQ non vide | Plus de 0 message, par abonnement : **en place** (`infra/serverless/alerts.tf`), un incident par abonnement `*-dlq-inspect` | SRV-05 ; ADR-0002 ; OBS-02 |
-| Âge du plus vieux message non acquitté (abonnement source) | Plus de 60 s | SRV-05 ; #35 |
+| Âge du plus vieux message non acquitté (abonnement source) | Plus de 60 s, par abonnement source : **en place** (`infra/serverless/alerts.tf`), les `*-dlq-inspect` exclus | SRV-05 ; #35 |
 | Taux d'erreur des workers du pipeline de dessin | Plus de 5 % | DRAW-05 |
 
-L'alerte « DLQ non vide » notifie les canaux de `alert_notification_channels` (variable du stack serverless, au format `projects/<projet>/notificationChannels/<id>`). Tant que le canal d'OBS-01 n'existe pas, la liste est vide : l'incident n'apparaît que dans la console Cloud Monitoring. Il reste ouvert tant que les messages sont dans l'abonnement d'inspection (7 jours) : le traiter, c'est les rejouer ou les acquitter. L'alerte sur l'âge du plus vieux message n'est pas encore en place : un trait de 500 pixels la déclencherait à chaque fois avec le débit actuel.
+Les deux alertes notifient les canaux de `alert_notification_channels` (variable du stack serverless, au format `projects/<projet>/notificationChannels/<id>`). Tant que le canal d'OBS-01 n'existe pas, la liste est vide : l'incident n'apparaît que dans la console Cloud Monitoring. L'incident « DLQ non vide » reste ouvert tant que les messages sont dans l'abonnement d'inspection (7 jours) : le traiter, c'est les rejouer ou les acquitter. L'incident « âge » se ferme seul dès que le plus vieux message repasse sous 60 s. Au débit mesuré le 28/11 (≈ 129 px/s pour un compte), un trait de 500 pixels est traité en quelques secondes ; le test de charge multi-comptes du 29/11 à 2 000 px/s l'aurait déclenchée : `draw-worker` a atteint 394 s.
 
 ## 8. Consommateurs : idempotence, ordre, messages invalides
 

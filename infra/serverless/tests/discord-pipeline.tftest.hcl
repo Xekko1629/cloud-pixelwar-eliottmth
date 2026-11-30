@@ -81,7 +81,8 @@ run "disabled_by_default" {
       length(google_project_service_identity.discord_pubsub) == 0 &&
       length(google_service_account_iam_member.push_token_creator) == 0 &&
       length(google_project_iam_member.draw_worker_firestore) == 0 &&
-      length(google_monitoring_alert_policy.dlq_not_empty) == 0
+      length(google_monitoring_alert_policy.dlq_not_empty) == 0 &&
+      length(google_monitoring_alert_policy.oldest_unacked_message) == 0
     )
     error_message = "No /draw function, topic, subscription, IAM grant or alert may exist without opt-in."
   }
@@ -176,6 +177,16 @@ run "delivery_wires_the_draw_path" {
     )
     error_message = "One alert watches every DLQ inspection subscription and fires on the first message."
   }
+  assert {
+    condition = (
+      length(google_monitoring_alert_policy.oldest_unacked_message) == 1 &&
+      strcontains(google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].filter, "oldest_unacked_message_age") &&
+      strcontains(google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].filter, "NOT resource.labels.subscription_id = monitoring.regex.full_match(\".*-dlq-inspect\")") &&
+      google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].threshold_value == 60 &&
+      google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].comparison == "COMPARISON_GT"
+    )
+    error_message = "One alert watches every source subscription, not the DLQ inspection ones, beyond 60 s."
+  }
 }
 
 run "dlq_alert_notifies_the_configured_channel" {
@@ -187,7 +198,10 @@ run "dlq_alert_notifies_the_configured_channel" {
     alert_notification_channels = ["projects/pixelwar-test/notificationChannels/123"]
   }
   assert {
-    condition     = google_monitoring_alert_policy.dlq_not_empty[0].notification_channels == tolist(["projects/pixelwar-test/notificationChannels/123"])
+    condition = (
+      google_monitoring_alert_policy.dlq_not_empty[0].notification_channels == tolist(["projects/pixelwar-test/notificationChannels/123"]) &&
+      google_monitoring_alert_policy.oldest_unacked_message[0].notification_channels == tolist(["projects/pixelwar-test/notificationChannels/123"])
+    )
     error_message = "The OBS-01 channel is passed by variable, never hard-coded."
   }
 }
