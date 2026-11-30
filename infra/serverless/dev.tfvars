@@ -1,11 +1,12 @@
 project_id           = "cloud-pixelwar-dev"
 environment          = "dev"
-enable_discord_hello = true
+enable_discord_hello = false # Probe removed on 29/11 (SRV-09): the discord-proxy covers it.
 enable_auth_proxy    = true
 
 # /draw path (SRV-05): workers, topics and push delivery, then Gateway routes
-# /discord/interactions to the proxy instead of hello. Rollback: use_discord_proxy = false
-# only; never disable the pipeline or delivery, which would delete queued messages.
+# /discord/interactions to the proxy. With the hello probe removed, use_discord_proxy = false
+# leaves the route without a backend: no rollback to hello. Never disable the pipeline or
+# delivery, which would delete queued messages.
 enable_discord_pipeline = true
 enable_discord_delivery = true
 use_discord_proxy       = true

@@ -1,5 +1,9 @@
 # Callback Discord et `/hello nom` — sonde temporaire dev
 
+> **Retirée de dev le 29/11/2026 (SRV-09, #39)** : `enable_discord_hello = false`, le
+> `discord-proxy` couvre le parcours Gateway → fonction. Le code reste dans le dépôt
+> pour la réactiver ; ce guide décrit son fonctionnement d'origine.
+
 Ce guide décrit la configuration, le déploiement et le retrait de la sonde HTTP
 dev. Pour installer l'environnement depuis zéro, suivre d'abord
 [le guide de déploiement](deployment.md).
