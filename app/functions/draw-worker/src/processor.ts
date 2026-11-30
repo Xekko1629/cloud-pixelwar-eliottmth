@@ -9,7 +9,7 @@ export type ProcessDraw = (command: DrawCommand) => Promise<DrawResult>;
  * A quarter of the Cloud Run concurrency of the draw-worker (512, infra/serverless/draw-path.tf):
  * the pushes above it wait in the instance for the next group instead of getting a 429.
  * 128 pixels leave room for their tiles, deltas and users in the 450-document budget of a
- * transaction; a group above it falls back to one transaction per pixel (DrawGroupTooLargeError).
+ * transaction; a group above it is halved until it fits (DrawGroupTooLargeError, budget_split).
  * 32 (until 27/11) meant about 300 transactions for 5 000 pixels of one user, each one
  * colliding on users/{uid}: 4 times fewer with 128.
  */
