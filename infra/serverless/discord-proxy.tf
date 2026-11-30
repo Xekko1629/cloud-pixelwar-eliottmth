@@ -1,8 +1,8 @@
 # Creation and routing are deliberately separate: rollback must not delete queues.
 locals {
-  discord_pipeline_enabled = var.environment == "dev" && var.enable_discord_pipeline
+  discord_pipeline_enabled = var.enable_discord_pipeline
   discord_delivery_enabled = local.discord_pipeline_enabled && var.enable_discord_delivery
-  discord_proxy_routed     = var.environment == "dev" && var.use_discord_proxy
+  discord_proxy_routed     = var.use_discord_proxy
   discord_command_topic    = "discord-command"
 }
 
@@ -41,7 +41,7 @@ module "discord_proxy" {
   # while the warm one answered a check. The proxy is stateless and network-bound.
   concurrency = 16
   environment_variables = {
-    APP_ENV               = "dev"
+    APP_ENV               = var.environment
     GOOGLE_CLOUD_PROJECT  = var.project_id
     DISCORD_COMMAND_TOPIC = local.discord_command_topic
   }
@@ -52,6 +52,6 @@ module "discord_proxy" {
 }
 
 output "discord_proxy_function_uri" {
-  description = "Private IAM-protected dev proxy endpoint; not routed until use_discord_proxy is approved"
+  description = "Private IAM-protected proxy endpoint; not routed until use_discord_proxy is approved"
   value       = one(module.discord_proxy[*].uri)
 }

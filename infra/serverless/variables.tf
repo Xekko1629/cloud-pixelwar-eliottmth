@@ -37,25 +37,25 @@ variable "discord_hello_public_key_version" {
 }
 
 variable "enable_discord_pipeline" {
-  description = "Create the Discord proxy and diagnostic Pub/Sub pipeline in dev only; does not route Gateway traffic"
+  description = "Create the Discord proxy, its workers and Pub/Sub topics (dev and prd); does not route Gateway traffic"
   type        = bool
   default     = false
 }
 
 variable "use_discord_proxy" {
-  description = "Explicit dev Gateway backend selection, independent of resource creation; requires pipeline and authenticated delivery"
+  description = "Explicit Gateway backend selection, independent of resource creation; requires pipeline and authenticated delivery"
   type        = bool
   default     = false
 }
 
 variable "enable_discord_delivery" {
-  description = "Enable dev authenticated push and forwarding IAM only after the invoker exists and its scoped CI permissions have been applied"
+  description = "Enable authenticated push and forwarding IAM only after the invoker exists and its scoped CI permissions have been applied"
   type        = bool
   default     = false
 }
 
 variable "discord_proxy_public_key_version" {
-  description = "Explicit numeric Secret Manager version of discord-public-key for the dev proxy"
+  description = "Explicit numeric Secret Manager version of discord-public-key for the proxy"
   type        = string
   default     = "1"
 
@@ -66,7 +66,7 @@ variable "discord_proxy_public_key_version" {
 }
 
 variable "discord_application_id_version" {
-  description = "Explicit numeric Secret Manager version of discord-application-id for the dev proxy and workers"
+  description = "Explicit numeric Secret Manager version of discord-application-id for the proxy and workers"
   type        = string
   default     = "1"
 
@@ -88,7 +88,7 @@ variable "admin_allowlist_version" {
 }
 
 variable "enable_web_api" {
-  description = "Deploy the web-proxy and tile-reader and export them to the gateway (dev only for now: needs the /draw pipeline)"
+  description = "Deploy the web-proxy and tile-reader and export them to the gateway (needs the /draw pipeline and its delivery)"
   type        = bool
   default     = false
 }

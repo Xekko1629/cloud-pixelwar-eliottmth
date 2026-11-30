@@ -61,7 +61,7 @@ Voir le [contrat du module Gateway](modules/api-gateway/README.md). La
 `enable_discord_hello`, n'est jamais instanciée en prd et publie seulement le
 callback `/discord/interactions` lorsqu'elle est activée.
 
-### Parcours `/draw` (dev)
+### Parcours `/draw` (dev et prd)
 
 `discord-proxy.tf`, `discord-command.tf` et `draw-path.tf` déclarent le proxy, le
 `command-worker`, le `draw-worker`, le `discord-notifier`, leurs topics et leurs
@@ -70,10 +70,13 @@ abonnements push. Chaque abonnement passe par le module
 du worker, retry de 10 à 60 s, DLQ et abonnement d'inspection, 7 jours de rétention.
 `config/global` est créé une fois dans `firestore.tf`.
 
-- `enable_discord_pipeline=true` crée fonctions et topics, en dev seulement.
+- `enable_discord_pipeline=true` crée fonctions et topics.
 - `enable_discord_delivery=true` crée les abonnements et les droits de l'agent Pub/Sub.
 - `use_discord_proxy=true` route `/discord/interactions` vers le proxy.
-- Ces trois flags n'ont aucun effet en prd ; leurs valeurs par défaut sont `false`.
+- Leurs valeurs par défaut sont `false` ; `dev.tfvars` et `prd.tfvars` les activent
+  (prd depuis le 30/11, avec le web, le temps réel et la vue éloignée). Seule la sonde
+  hello reste réservée à dev. Prérequis prd hors Terraform :
+  [déploiement](../../docs/deployment.md#ouvrir-lapplication-en-prd).
 
 Revenir vers hello change seulement `use_discord_proxy` : désactiver le pipeline
 ou la livraison supprimerait les abonnements et leurs messages. Voir

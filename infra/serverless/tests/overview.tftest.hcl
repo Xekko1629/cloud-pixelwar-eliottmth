@@ -139,14 +139,14 @@ run "overview_wires_tick_worker_and_signed_urls" {
   }
 }
 
-run "never_in_prd_without_the_dev_pipeline" {
+run "same_far_view_in_prd" {
   command = plan
   variables {
     environment     = "prd"
     enable_overview = true
   }
   assert {
-    condition     = length(module.overview_worker) == 0
-    error_message = "The far view follows the /draw pipeline, not created in prd for now."
+    condition     = length(module.overview_worker) == 1
+    error_message = "prd gets the far view with the web path and the /draw delivery, as dev."
   }
 }
