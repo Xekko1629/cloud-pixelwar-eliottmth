@@ -14,7 +14,8 @@ flowchart LR
 ```
 
 - IAP est le seul chemin : aucun `allUsers` (SEC-01), l'agent IAP est le seul invoker.
-- Les personnes autorisées sont dans `grafana_viewers` (`infra/access/prd.tfvars`).
+- Les personnes autorisées sont dans `grafana_viewers` (`infra/access/prd.tfvars`), avec un rôle sur
+  ce seul service.
 - Derrière IAP, tout le monde est `Viewer` anonyme : pas de compte admin, pas de formulaire.
 - Désactiver IAP ferme Grafana (403) ; cela ne l'ouvre pas.
 
@@ -37,31 +38,30 @@ entre deux requêtes. Le premier accès paie un démarrage à froid.
 ## Première mise en service
 
 1. `scripts/apply-manual.sh prd iam` : API IAP et agent IAP.
-2. `scripts/apply-manual.sh prd access` : personnes autorisées.
-3. Client OAuth d'IAP, une seule fois, si le projet n'appartient à aucune organisation
-   (`gcloud projects get-ancestors cloud-pixelwar-prod` n'affiche que le projet). Les clients gérés
-   par Google n'acceptent que les comptes internes d'une organisation.
+2. Client OAuth d'IAP, **seul geste fait à la main**, une fois. Google a fermé l'API qui le créait
+   (19 mars 2026) et le client géré par Google n'accepte que les comptes de l'organisation du projet,
+   dont les Gmail de l'équipe ne font pas partie.
    1. [Branding](https://console.cloud.google.com/auth/branding?project=cloud-pixelwar-prod) : nom et
       e-mail d'assistance, audience **External**. Tant que l'application est « Testing », ajouter
       chaque membre dans **Audience → Test users**.
    2. [Clients](https://console.cloud.google.com/auth/clients?project=cloud-pixelwar-prod) : créer un
       client **Web application**, puis lui ajouter l'URI de redirection
       `https://iap.googleapis.com/v1/oauth/clientIds/<CLIENT_ID>:handleRedirect`.
-   3. Enregistrer le client dans IAP, depuis un fichier hors du dépôt à supprimer ensuite :
-
-      ```yaml
-      access_settings:
-        oauth_settings:
-          client_id: <CLIENT_ID>
-          client_secret: <CLIENT_SECRET>
-      ```
+   3. Donner le client à IAP. Coller le bloc entier : il demande l'ID, puis le secret sans l'afficher.
 
       ```sh
-      gcloud iap settings set /chemin/hors-du-depot/iap.yaml --project=cloud-pixelwar-prod
+      (
+        umask 077; F=$(mktemp); trap 'rm -f "$F"' EXIT
+        printf 'Client ID : '; read -r CID
+        printf 'Client secret : '; read -rs CS; echo
+        printf 'access_settings:\n  oauth_settings:\n    client_id: %s\n    client_secret: %s\n' "$CID" "$CS" > "$F"
+        gcloud iap settings set "$F" --project=cloud-pixelwar-prod
+      )
       ```
 
-   Le secret du client n'entre ni dans Git ni dans le state Terraform.
-4. Livrer un tag : `apply-grafana-prd`.
+   Pas de `google_iap_settings` : le secret du client entrerait dans le state Terraform.
+3. Livrer un tag : `apply-grafana-prd` crée le service. Personne n'y entre encore.
+4. `scripts/apply-manual.sh prd access` : ouvre Grafana à `grafana_viewers`, sur ce service seulement.
 
 ## Panneau vide
 

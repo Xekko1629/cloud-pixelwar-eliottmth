@@ -99,7 +99,7 @@ Terraform ne les gère pas.
 `infra/access` (appliqué à la main) donne `roles/editor` aux membres de l'équipe
 et à l'encadrant, `billing.viewer` à l'encadrant sur le compte de facturation, et,
 en dev seulement, `secretAccessor` sur les secrets Discord du bot. En prd, les membres
-de l'équipe ont `iap.httpsResourceAccessor` pour ouvrir Grafana. Le détail est
+de l'équipe ont `iap.httpsResourceAccessor` sur le seul service Grafana. Le détail est
 dans [le README d'access](../infra/access/README.md).
 
 ## Ajouter une identité ou un rôle

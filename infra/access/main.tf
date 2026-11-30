@@ -38,14 +38,16 @@ resource "google_project_iam_member" "editor" {
   member  = each.value
 }
 
-# People let through Identity-Aware Proxy, whose only resource is Grafana (infra/grafana). roles/editor
-# does not include it.
-resource "google_project_iam_member" "grafana_viewer" {
+# People let through Identity-Aware Proxy, on the Grafana service only (infra/grafana, applied first).
+# roles/editor does not include it.
+resource "google_iap_web_cloud_run_service_iam_member" "grafana_viewer" {
   for_each = local.grafana_viewers
 
-  project = var.project_id
-  role    = "roles/iap.httpsResourceAccessor"
-  member  = each.value
+  project                = var.project_id
+  location               = var.region
+  cloud_run_service_name = "grafana"
+  role                   = "roles/iap.httpsResourceAccessor"
+  member                 = each.value
 }
 
 # The billing account is shared by both projects: only prd manages it.

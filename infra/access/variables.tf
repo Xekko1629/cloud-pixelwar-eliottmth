@@ -33,6 +33,12 @@ variable "team_editors" {
   }
 }
 
+variable "region" {
+  description = "Region of the Grafana service"
+  type        = string
+  default     = "europe-west1"
+}
+
 variable "grafana_viewers" {
   description = "Google accounts allowed to open Grafana through Identity-Aware Proxy (prd)"
   type        = set(string)
