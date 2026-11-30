@@ -72,4 +72,29 @@ describe('loadtest cli', () => {
     await writeFile(runFile, JSON.stringify(record)); await writeFile(logs, '[]');
     expect(await main(['report', '--run', runFile, '--logs', logs], env, () => {})).toBe(0);
   });
+
+  const load = ['--project', 'cloud-pixelwar-dev', '--accounts', '2', '--pixels', '3', '--rate', '10', '--x', '0', '--y', '0', '--spread', '64'];
+  it('plans a multi-account load without publishing', async () => {
+    const lines: string[] = []; const publish = vi.fn();
+    await run(['plan', ...load], {}, (line) => lines.push(line), undefined, publish);
+    expect(publish).not.toHaveBeenCalled();
+    expect(lines).toEqual(['2 accounts, 6 pixels, about 1 s at 10 px/s.', 'Area: x 0..66, y 0..0; topic pixel-draw of cloud-pixelwar-dev.']);
+  });
+  it('publishes a multi-account load into a new run file', async () => {
+    const out = join(dir, 'load.json'); const lines: string[] = [];
+    const publish = vi.fn(async () => record);
+    await run(['publish', ...load, '--out', out], {}, (line) => lines.push(line), undefined, publish);
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ accounts: 2, pixels: 3, rate: 10, spread: 64 }), expect.anything());
+    expect(JSON.parse(await readFile(out, 'utf8'))).toEqual(record);
+    expect(lines[0]).toBe('1/1 accounts fully published, 1 pixels published.');
+    expect(lines.join('\n')).toContain('--project=cloud-pixelwar-dev');
+    await expect(run(['publish', ...load, '--out', out], {}, () => {}, undefined, publish)).rejects.toThrow('--out must be a new file.');
+  });
+  it('never publishes to another project', async () => {
+    const publish = vi.fn(); const errors: string[] = [];
+    const args = ['publish', ...load.map((v) => (v === 'cloud-pixelwar-dev' ? 'cloud-pixelwar-prd' : v)), '--out', join(dir, 'x.json')];
+    expect(await main(args, {}, () => {}, (line) => errors.push(line))).toBe(1);
+    expect(errors).toEqual(['--project must be cloud-pixelwar-dev.']);
+    expect(publish).not.toHaveBeenCalled();
+  });
 });
