@@ -6,6 +6,13 @@ flags:
   logLevel: info
   logFormat: json
 
+# Metrics of the controller and of the scale set listeners, on the port named "metrics".
+# Only the listeners are collected (charts/arc-metrics).
+metrics:
+  controllerManagerAddr: ":8080"
+  listenerAddr: ":8080"
+  listenerEndpoint: "/metrics"
+
 resources:
   requests:
     cpu: 50m

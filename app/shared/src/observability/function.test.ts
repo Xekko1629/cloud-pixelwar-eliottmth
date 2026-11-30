@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { memoryTelemetry } from '../../testing/telemetry';
 import { SLOW_FLUSH_MS, createFunctionTelemetry } from './function';
+import { RESULT_AGE_BUCKETS } from './metrics';
 
 const instances: ReturnType<typeof memoryTelemetry>[] = [];
 const make = (name: Parameters<typeof memoryTelemetry>[0] = 'draw-worker') => {
@@ -39,6 +40,17 @@ describe('function instrumentation', () => {
     expect(discord.spans.getFinishedSpans()[0].name).toBe('discord.interactions.draw');
     expect(web.spans.getFinishedSpans()[0].name).toBe('web.pixels.draw');
     expect(web.spans.getFinishedSpans()[0].kind).toBe(SpanKind.SERVER);
+  });
+  it('measures the age of a pixel with buckets below 5 seconds', async () => {
+    const { telemetry, metrics } = make();
+    await telemetry.message('pixel-draw', attributes, async (op) => { op.drawResult(result); op.outcome('published'); });
+    const data = metrics.getMetrics().at(-1)!.scopeMetrics.flatMap((scope) => scope.metrics);
+    const age = data.find((metric) => metric.descriptor.name === 'pixelwar.draw.result_age')!;
+    const { buckets, sum } = age.dataPoints[0].value as { buckets: { boundaries: number[]; counts: number[] }; sum: number };
+    expect(buckets.boundaries).toEqual(RESULT_AGE_BUCKETS);
+    expect(sum).toBe(2);
+    // 2 s belongs to the bucket ending at 2, not to a 0-5 s one.
+    expect(buckets.counts[RESULT_AGE_BUCKETS.indexOf(2)]).toBe(1);
   });
   it('records a served read as a valid outcome label', async () => {
     const { telemetry, metrics, write } = make('tile-reader');

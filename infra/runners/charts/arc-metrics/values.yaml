@@ -1,0 +1,2 @@
+# How often the listeners are scraped; each sample is billed
+interval: 30s

@@ -119,6 +119,12 @@ variable "enable_runners" {
   default     = false
 }
 
+variable "grafana_service_account" {
+  description = "Email of the Grafana service account of another environment that reads the metrics of this one (dev), null if none"
+  type        = string
+  default     = null
+}
+
 variable "billing_account" {
   description = "Billing account ID the budget is attached to"
   type        = string

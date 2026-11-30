@@ -13,6 +13,7 @@ les valeurs ne transitent pas dans le plan ni dans le state via ce code.
 | `discord-application-id` | ID de l'application Discord | Script d'enregistrement des commandes, fonctions qui utilisent cet ID |
 | `discord-oauth-client-secret` | Client secret OAuth2 Discord | `auth-proxy` |
 | `admin-allowlist` | Tableau JSON d'IDs Discord autorisés, par exemple `["123456789"]` | `command-worker` pour les commandes admin |
+| `grafana-admin` (prd, `grafana.tf`) | Objet JSON `{"admin-user":"…","admin-password":"…"}` | Compte admin de Grafana, copié dans le cluster par External Secrets |
 
 La clé publique et l'application ID ne sont pas confidentiels ; ils sont placés
 ici pour centraliser la configuration Discord. Les IDs doivent être des chaînes,

@@ -193,3 +193,49 @@ run "deployer_cluster_roles_prd" {
     error_message = "Where the runners cluster exists, the deployer manages it."
   }
 }
+
+run "grafana_only_reads_metrics" {
+  command = plan
+
+  variables {
+    project_id     = "cloud-pixelwar-prod"
+    environment    = "prd"
+    enable_runners = true
+  }
+
+  assert {
+    condition     = google_project_iam_member.grafana_monitoring_viewer[0].role == "roles/monitoring.viewer"
+    error_message = "Grafana reads metrics and nothing else."
+  }
+
+  assert {
+    condition     = google_secret_manager_secret_iam_member.external_secrets_grafana[0].role == "roles/secretmanager.secretAccessor"
+    error_message = "External Secrets copies the admin account of Grafana into the cluster."
+  }
+}
+
+run "grafana_of_prd_reads_dev" {
+  command = plan
+
+  variables {
+    grafana_service_account = "grafana@cloud-pixelwar-prod.iam.gserviceaccount.com"
+  }
+
+  assert {
+    condition = (
+      length(google_service_account.grafana) == 0 &&
+      google_project_iam_member.grafana_monitoring_viewer[0].project == "cloud-pixelwar-dev" &&
+      google_project_iam_member.grafana_monitoring_viewer[0].member == "serviceAccount:grafana@cloud-pixelwar-prod.iam.gserviceaccount.com"
+    )
+    error_message = "No second Grafana account in dev: the prd one reads its metrics."
+  }
+}
+
+run "no_grafana_access_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(google_project_iam_member.grafana_monitoring_viewer) == 0
+    error_message = "No Grafana access without an account to grant it to."
+  }
+}
