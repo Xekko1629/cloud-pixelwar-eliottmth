@@ -1,0 +1,19 @@
+# One listener pod per scale set, next to the controller (release namespace)
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: arc-listeners
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: runner-scale-set-listener
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.interval }}
+      # Gauges only: the counters and histograms carry one series per job and workflow
+      metricRelabeling:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: gha_(assigned_jobs|running_jobs|idle_runners|busy_runners|desired_runners|max_runners)

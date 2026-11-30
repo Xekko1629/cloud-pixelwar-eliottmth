@@ -58,6 +58,13 @@ resource "google_container_cluster" "main" {
   cluster_autoscaling {
     autoscaling_profile = "BALANCED"
   }
+
+  # Managed Service for Prometheus: collects the PodMonitoring resources of infra/runners (FND-08)
+  monitoring_config {
+    managed_prometheus {
+      enabled = true
+    }
+  }
 }
 
 # Always-on pool for system pods and the runner controller
