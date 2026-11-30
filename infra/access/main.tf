@@ -14,6 +14,7 @@ locals {
     [for email in var.team_editors : "user:${lower(email)}"],
     ["user:${lower(var.instructor_email)}"],
   ))
+  grafana_viewers = toset([for email in var.grafana_viewers : "user:${lower(email)}"])
 }
 
 # Additive grants: never replace a secret's complete policy or role membership.
@@ -34,6 +35,16 @@ resource "google_project_iam_member" "editor" {
 
   project = var.project_id
   role    = "roles/editor"
+  member  = each.value
+}
+
+# People let through Identity-Aware Proxy, whose only resource is Grafana (infra/grafana). roles/editor
+# does not include it.
+resource "google_project_iam_member" "grafana_viewer" {
+  for_each = local.grafana_viewers
+
+  project = var.project_id
+  role    = "roles/iap.httpsResourceAccessor"
   member  = each.value
 }
 

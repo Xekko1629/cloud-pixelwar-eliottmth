@@ -41,6 +41,7 @@ identifier la permission et la ressource concernées.
 | `gateway` | API, configurations, Gateway et IAM d'invocation des proxies | CI | Contrat d'outputs d'un apply `serverless` réussi | Oui, avant `serverless` |
 | `frontend` | Service Cloud Run du frontend, son identité et son accès public | CI | `bootstrap` (dépôt d'images), state `gateway` | Oui, avant `gateway` |
 | `runners` | External Secrets, ARC et routage des jobs | CI, prd | Cluster foundation, identités et secret GitHub App | Oui, prd |
+| `grafana` | Grafana sur Cloud Run derrière IAP | CI, prd | `iam` (identité, agent IAP), client OAuth d'IAP | Oui, prd |
 
 Avant toute commande, contrôler les `<env>.tfvars` et `backends/<env>.hcl` de
 chaque stack. Pour une nouvelle installation utilisant d'autres projets ou un
@@ -276,7 +277,7 @@ Le workflow `Destroy` est manuel, avec environnement et confirmation saisie :
 2. Dans **Actions → Destroy → Run workflow**, sélectionner la version relue,
    `dev` ou `prd`, puis saisir exactement le même nom dans `confirm`.
 3. Après validation explicite, lancer et vérifier les suppressions : `frontend`,
-   puis `gateway` avant `serverless`, `runners` (prd) en parallèle, puis `foundation`.
+   puis `gateway` avant `serverless`, `runners` et `grafana` (prd) en parallèle, puis `foundation`.
 4. Contrôler les restes effectifs : fonctions, clusters, disques, IP, équilibreurs,
    objets et ressources externes. Ne pas considérer un run vert comme un bilan
    automatique d'absence de coût.

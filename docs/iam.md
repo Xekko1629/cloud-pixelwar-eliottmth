@@ -86,14 +86,20 @@ Terraform ne les gère pas.
 | `gke-nodes` | `logging.logWriter`, `monitoring.metricWriter`, `artifactregistry.reader` | Projet | Logs et métriques des nœuds, téléchargement des images. Les deux pools l'utilisent à la place du compte Compute par défaut. |
 | `external-secrets` | `secretmanager.secretAccessor` | Secrets `arc-github-app`, `grafana-admin` | Copier la GitHub App (ARC) et le compte admin de Grafana dans le cluster. |
 | | `iam.workloadIdentityUser` accordé au KSA `external-secrets/external-secrets` | `external-secrets` | Workload Identity, sans clé. |
-| `grafana` | `monitoring.viewer` | Projets prd et dev | Lire les métriques affichées par Grafana (OBS-06), rien d'autre. |
-| | `iam.workloadIdentityUser` accordé au KSA `monitoring/grafana` | `grafana` | Workload Identity, sans clé. |
+
+## Grafana (prd)
+
+| Identité | Rôles | Ressource | Justification |
+|---|---|---|---|
+| `grafana` | `monitoring.viewer` | Projets prd et dev | Lire les métriques affichées (OBS-06), rien d'autre. |
+| Agent IAP (`service-<numéro>@gcp-sa-iap`) | `run.invoker` | Service `grafana` | Seul invoker : IAP appelle Grafana après avoir vérifié la personne. |
 
 ## Accès humains
 
 `infra/access` (appliqué à la main) donne `roles/editor` aux membres de l'équipe
 et à l'encadrant, `billing.viewer` à l'encadrant sur le compte de facturation, et,
-en dev seulement, `secretAccessor` sur les secrets Discord du bot. Le détail est
+en dev seulement, `secretAccessor` sur les secrets Discord du bot. En prd, les membres
+de l'équipe ont `iap.httpsResourceAccessor` pour ouvrir Grafana. Le détail est
 dans [le README d'access](../infra/access/README.md).
 
 ## Ajouter une identité ou un rôle

@@ -1,7 +1,7 @@
 name: Destroy
 
 # Manual only. Type the environment name in "confirm" to proceed.
-# Frontend, then Gateway, then serverless; runners prd in parallel, then foundation.
+# Frontend, then Gateway, then serverless; runners and Grafana prd in parallel, then foundation.
 # Always on GitHub-hosted runners; bootstrap, iam (secrets, state bucket, APIs) and access are preserved.
 on:
   workflow_dispatch:
@@ -79,9 +79,21 @@ jobs:
       runner: ubuntu-latest
       github_app: true
 
+  destroy-grafana:
+    needs: confirm
+    if: inputs.environment == 'prd'
+    uses: ./.github/workflows/_destroy.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: prd
+      stack: grafana
+      runner: ubuntu-latest
+
   destroy:
-    needs: [confirm, destroy-serverless, destroy-runners]
-    # destroy-runners is skipped in dev
+    needs: [confirm, destroy-serverless, destroy-runners, destroy-grafana]
+    # destroy-runners and destroy-grafana are skipped in dev
     if: ${{ !failure() && !cancelled() }}
     uses: ./.github/workflows/_destroy.yml
     permissions:

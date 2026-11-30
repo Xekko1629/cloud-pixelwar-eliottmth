@@ -22,6 +22,8 @@ liste de membres dans ce guide.
 - Instructeur : `roles/billing.viewer` sur le compte de facturation, géré par prd.
 - `developer_emails` : `roles/secretmanager.secretAccessor` sur
   `discord-bot-token` et `discord-application-id` **en dev seulement**.
+- `grafana_viewers` : `roles/iap.httpsResourceAccessor` en **prd**, pour ouvrir
+  [Grafana](../grafana/README.md) à travers IAP. `editor` ne le donne pas.
 
 Les attributions sont additives : elles ne remplacent pas la policy entière.
 La suppression d'un membre de la configuration peut supprimer son attribution

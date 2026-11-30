@@ -34,6 +34,8 @@ locals {
     # signed with IAM Credentials (ADR-0012).
     "firebaserules.googleapis.com",
     "apikeys.googleapis.com",
+    # Access to Grafana (infra/grafana)
+    "iap.googleapis.com",
     # Observability
     "logging.googleapis.com",
     "monitoring.googleapis.com",

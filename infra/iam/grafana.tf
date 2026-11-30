@@ -1,8 +1,16 @@
-# Grafana (OBS-06) runs in the runners cluster (prd) and only reads metrics, in prd and in dev.
-# Persistent here like the other identities of the cluster; infra/runners deploys it.
+# Grafana (OBS-06) runs on Cloud Run in prd (infra/grafana) and only reads metrics, in prd and in dev.
+
+# IAP protects the Grafana service. Its agent must exist before infra/grafana makes it the only invoker.
+resource "google_project_service_identity" "iap" {
+  provider = google-beta
+  count    = local.runners_count
+
+  project = var.project_id
+  service = google_project_service.apis["iap.googleapis.com"].service
+}
 
 locals {
-  # Its own account where the cluster exists, the prd account elsewhere (var.grafana_service_account)
+  # Its own account in prd, the prd account elsewhere (var.grafana_service_account)
   grafana_member = (
     var.enable_runners ? one(google_service_account.grafana[*].member) :
     var.grafana_service_account == null ? null : "serviceAccount:${var.grafana_service_account}"
@@ -13,7 +21,7 @@ resource "google_service_account" "grafana" {
   count = local.runners_count
 
   account_id   = "grafana"
-  display_name = "Grafana (runners cluster), reads Cloud Monitoring"
+  display_name = "Grafana, reads Cloud Monitoring"
 
   depends_on = [google_project_service.apis]
 }
@@ -26,6 +34,8 @@ resource "google_project_iam_member" "grafana_monitoring_viewer" {
   member  = local.grafana_member
 }
 
+# Left over from Grafana on GKE (v2.2.0): the secret, its reader and the binding below are needed until
+# infra/runners has removed that Grafana. To delete in a later change.
 # Admin account of Grafana, as JSON: {"admin-user": "...", "admin-password": "..."}. Value added by hand.
 resource "google_secret_manager_secret" "grafana_admin" {
   count = local.runners_count

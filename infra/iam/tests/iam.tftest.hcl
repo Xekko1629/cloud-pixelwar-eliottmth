@@ -6,6 +6,7 @@ mock_provider "google" {
 mock_provider "google" {
   alias = "billing"
 }
+mock_provider "google-beta" {}
 mock_provider "github" {}
 
 # The state bucket is imported, and mock providers cannot import
@@ -209,8 +210,8 @@ run "grafana_only_reads_metrics" {
   }
 
   assert {
-    condition     = google_secret_manager_secret_iam_member.external_secrets_grafana[0].role == "roles/secretmanager.secretAccessor"
-    error_message = "External Secrets copies the admin account of Grafana into the cluster."
+    condition     = google_project_service_identity.iap[0].service == "iap.googleapis.com"
+    error_message = "The IAP agent exists before infra/grafana makes it the invoker of Grafana."
   }
 }
 

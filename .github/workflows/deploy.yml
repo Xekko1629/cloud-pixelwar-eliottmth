@@ -2,7 +2,7 @@ name: Deploy
 
 # Tag v*: foundation + bootstrap, then functions, then Gateway, then frontend, dev before prd.
 # The frontend image is built once (frontend-image) and the same digest is deployed to both.
-# Runners prd only depend on foundation. Manual runs deploy dev only.
+# Runners prd only depend on foundation; Grafana (prd) on nothing. Manual runs deploy dev only.
 # bootstrap (release artefacts) is applied here but never destroyed; iam and access are applied by hand.
 # Applies stay on GitHub-hosted runners, independent of the infrastructure being changed.
 on:
@@ -178,8 +178,21 @@ jobs:
       stack: frontend
       runner: ubuntu-latest
 
+  # Independent of the cluster and of the application: it only reads their metrics
+  apply-grafana-prd:
+    needs: [apply-frontend-dev, no-public-dev]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/_apply.yml
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      environment: prd
+      stack: grafana
+      runner: ubuntu-latest
+
   no-public-prd:
-    needs: [apply-frontend-prd, apply-runners-prd]
+    needs: [apply-frontend-prd, apply-runners-prd, apply-grafana-prd]
     uses: ./.github/workflows/_no-public.yml
     permissions:
       contents: read
