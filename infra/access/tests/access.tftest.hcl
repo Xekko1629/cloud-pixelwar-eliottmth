@@ -135,3 +135,30 @@ run "reject_malformed_billing_account" {
   }
   expect_failures = [var.billing_account]
 }
+
+run "grafana_viewers_only_get_through_iap" {
+  command = plan
+
+  variables {
+    project_id      = "cloud-pixelwar-prod"
+    grafana_viewers = ["Member@example.com"]
+  }
+
+  assert {
+    condition = (
+      length(google_iap_web_cloud_run_service_iam_member.grafana_viewer) == 1 &&
+      google_iap_web_cloud_run_service_iam_member.grafana_viewer["user:member@example.com"].role == "roles/iap.httpsResourceAccessor" &&
+      google_iap_web_cloud_run_service_iam_member.grafana_viewer["user:member@example.com"].cloud_run_service_name == "grafana"
+    )
+    error_message = "A Grafana viewer gets the IAP access role on the Grafana service only, with a lowercase email."
+  }
+}
+
+run "no_grafana_viewer_by_default" {
+  command = plan
+
+  assert {
+    condition     = length(google_iap_web_cloud_run_service_iam_member.grafana_viewer) == 0
+    error_message = "Nobody opens Grafana unless listed."
+  }
+}

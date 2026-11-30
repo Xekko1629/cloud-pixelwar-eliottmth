@@ -160,7 +160,7 @@ COMPONENTS = [
       ('iam:google_storage_bucket.tfstate',), 'GCS, verrouillé'),
     C('ci_secrets', 'Secret Manager', 'gcp.security.SecretManager', 'plateforme', 'Identités (stack iam)',
       ('iam:google_secret_manager_secret.arc_github_app', 'iam:google_secret_manager_secret.grafana_admin'),
-      'GitHub App des runners, admin Grafana'),
+      'GitHub App des runners'),
     C('registry', 'Artifact Registry', 'gcp.devtools.ContainerRegistry', 'plateforme', 'Build (stack bootstrap)',
       ('bootstrap:google_artifact_registry_repository.containers',), 'image frontend par digest'),
     C('sources', 'sources des fonctions', 'gcp.storage.GCS', 'plateforme', 'Build (stack bootstrap)',
@@ -180,8 +180,8 @@ COMPONENTS = [
       ('runners:helm_release.external_secrets', 'runners:helm_release.arc_github_secret'), 'Workload Identity'),
     C('cluster_monitoring', 'Cloud Monitoring', 'gcp.operations.Monitoring', 'plateforme', 'Foundation',
       ('runners:helm_release.arc_metrics',), 'métriques GKE natives\net listeners ARC (Managed Prometheus)'),
-    C('grafana', 'Grafana', 'onprem.monitoring.Grafana', 'plateforme', 'Foundation',
-      ('runners:helm_release.grafana', 'runners:helm_release.grafana_secret'), 'port-forward, métriques prd et dev'),
+    C('grafana', 'Grafana', 'onprem.monitoring.Grafana', 'plateforme', 'Observabilité (prd)',
+      ('grafana:google_cloud_run_v2_service.grafana',), 'Cloud Run derrière IAP, métriques prd et dev'),
     C('application', 'Application serverless', 'gcp.compute.Run', 'plateforme', 'Projet dev / prd',
       ('serverless:google_firestore_database.main', 'gateway:module.api_gateway'), 'voir vue application'),
 ]
@@ -259,7 +259,7 @@ FLOWS = [
     F('arc', 'actions', 'jobs (runs-on)', layout=False),
     F('gke', 'cluster_monitoring', 'métriques', 'read'),
     F('cluster_monitoring', 'grafana', 'PromQL', 'read'),
-    F('eso', 'grafana', 'secret k8s', 'secret'),
+    F('humans', 'grafana', 'HTTPS + IAP', layout=False),
 ]
 
 

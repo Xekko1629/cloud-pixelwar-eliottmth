@@ -17,8 +17,8 @@ supplémentaire n'est pas déployé automatiquement.
 | --- | --- | --- | --- |
 | PR vers `prod` | Application et stacks sélectionnés | `foundation`, `bootstrap`, `serverless`, `gateway`, dev/prd selon les chemins | Aucun apply |
 | Lancement manuel de `Deploy` | Contrôles Terraform | Plan dans chaque job d'apply | `foundation` et `bootstrap` dev, puis `serverless`, puis `gateway` dev |
-| Push d'un tag `v*` | Contrôles Terraform | Plan dans chaque job d'apply | Dev complet avant prd ; par environnement : prérequis, fonctions, Gateway ; runners prd après foundation |
-| Lancement manuel de `Destroy` | Confirmation de l'environnement | Préparation du destroy | `gateway` avant `serverless`, runners prd en parallèle, puis `foundation` |
+| Push d'un tag `v*` | Contrôles Terraform | Plan dans chaque job d'apply | Dev complet avant prd ; par environnement : prérequis, fonctions, Gateway ; runners prd après foundation ; Grafana prd |
+| Lancement manuel de `Destroy` | Confirmation de l'environnement | Préparation du destroy | `gateway` avant `serverless`, runners et Grafana prd en parallèle, puis `foundation` |
 
 `iam` et `access` s'appliquent manuellement. `bootstrap` s'applique par CI mais
 n'est pas ciblé par `Destroy`. Les plans d'apply ne sont pas les fichiers de
@@ -69,6 +69,7 @@ par défaut.
 | `app/functions/**`, `app/shared/src/**`, manifeste partagé, lockfile npm | `serverless` | Oui |
 | `infra/iam/**`, `infra/access/**` | Stack concerné | Non, application manuelle |
 | `infra/runners/**` | `runners` | Non |
+| `infra/grafana/**` | `grafana` | prd seulement |
 | `.github/workflows/**` | Ensemble des stacks sélectionnés par les filtres | Selon les jobs de plan |
 | Documentation seule | Pas de contrôle Terraform sélectionné par ces chemins | Non |
 

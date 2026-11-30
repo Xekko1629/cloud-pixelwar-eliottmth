@@ -552,11 +552,10 @@
       "id": "grafana",
       "label": "Grafana",
       "view": "plateforme",
-      "group": "Foundation",
+      "group": "Observabilité (prd)",
       "status": "deployed",
       "terraform": [
-        "runners:helm_release.grafana",
-        "runners:helm_release.grafana_secret"
+        "grafana:google_cloud_run_v2_service.grafana"
       ]
     },
     {
@@ -1035,10 +1034,10 @@
       "status": "deployed"
     },
     {
-      "from": "eso",
+      "from": "humans",
       "to": "grafana",
-      "label": "secret k8s",
-      "kind": "secret",
+      "label": "HTTPS + IAP",
+      "kind": "request",
       "status": "deployed"
     }
   ]

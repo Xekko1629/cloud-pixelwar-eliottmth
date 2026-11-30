@@ -6,6 +6,7 @@ mock_provider "google" {
 mock_provider "google" {
   alias = "billing"
 }
+mock_provider "google-beta" {}
 mock_provider "github" {}
 
 # The state bucket is imported, and mock providers cannot import
@@ -209,8 +210,13 @@ run "grafana_only_reads_metrics" {
   }
 
   assert {
-    condition     = google_secret_manager_secret_iam_member.external_secrets_grafana[0].role == "roles/secretmanager.secretAccessor"
-    error_message = "External Secrets copies the admin account of Grafana into the cluster."
+    condition     = google_project_service_identity.iap[0].service == "iap.googleapis.com"
+    error_message = "The IAP agent exists before infra/grafana makes it the invoker of Grafana."
+  }
+
+  assert {
+    condition     = contains(keys(google_project_service.apis), "iap.googleapis.com")
+    error_message = "The IAP API is enabled where Grafana runs."
   }
 }
 
@@ -233,6 +239,11 @@ run "grafana_of_prd_reads_dev" {
 
 run "no_grafana_access_by_default" {
   command = plan
+
+  assert {
+    condition     = !contains(keys(google_project_service.apis), "iap.googleapis.com") && length(google_project_service_identity.iap) == 0
+    error_message = "IAP is not enabled where there is no Grafana (dev)."
+  }
 
   assert {
     condition     = length(google_project_iam_member.grafana_monitoring_viewer) == 0

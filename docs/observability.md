@@ -406,43 +406,20 @@ explicitement sur le cluster, les collecte toutes les 30 s par un `PodMonitoring
 
 ## Grafana (OBS-06)
 
-Un seul dashboard, « Pixel War », de huit panneaux (`infra/runners/dashboards/pixelwar.json`) :
-requêtes, erreurs, attente d'un pixel, pixels par seconde, file, DLQ, instances et nœuds,
-runners. Grafana ne stocke rien : dashboard et source de données sont du code, l'interface
-ne peut pas les modifier. Les alertes restent dans Cloud Monitoring, qui survit au cluster.
+Un seul Grafana, en prd sur Cloud Run derrière IAP, avec un seul dashboard de huit panneaux :
+requêtes, erreurs, attente d'un pixel, pixels par seconde, file, DLQ, instances et nœuds, runners.
+Accès, mise en service, coût et diagnostic d'un panneau vide : [infra/grafana](../infra/grafana/README.md).
 
 - **Source** : Cloud Monitoring, interrogé en PromQL. Elle lit les métriques Google (Cloud Run,
-  Pub/Sub, GKE) et celles de Managed Prometheus (ARC, `pixelwar.*`). Accès par Workload
-  Identity, rôle `monitoring.viewer`, sans clé.
-- **Deux projets** : Grafana tourne en prd, l'application en dev. La variable « Projet de
-  l'application » choisit le projet ; les panneaux runners lisent toujours prd.
+  Pub/Sub, GKE) et celles de Managed Prometheus (ARC, `pixelwar.*`), sans clé, avec le rôle
+  `monitoring.viewer` dans les deux projets.
+- **Deux projets** : la variable « Projet de l'application » choisit dev ou prd ; les panneaux
+  runners lisent toujours prd.
 - **Noms** : les métriques OTLP gardent leurs points et se citent entre accolades,
   `{"pixelwar.draw.result_age_count"}`.
 - **429 « no available instance »** : absents de `run.googleapis.com/request_count`. Le panneau
   Erreurs les lit dans les livraisons refusées de l'abonnement Pub/Sub `draw-worker`.
-
-### Mettre en service
-
-1. Appliquer `iam` en **prd puis dev** (`just manual prd iam`, `just manual dev iam`) : dev donne
-   un rôle au compte `grafana` de prd, qui doit exister.
-2. Ajouter la valeur de `grafana-admin` dans le projet prd, hors du dépôt
-   ([SECRETS.md](../infra/iam/SECRETS.md)).
-3. Mettre `enable_grafana = true` dans `infra/runners/prd.tfvars`, puis livrer par la pipeline.
-
-### Ouvrir
-
-```sh
-kubectl -n monitoring port-forward svc/grafana 3000:80
-# http://localhost:3000/d/pixelwar
-```
-
-### Panneau vide
-
-Le plugin Cloud Monitoring 12.6.7 (embarqué dans Grafana 13.3.2) renvoie un résultat **vide, sans
-erreur**, quand une requête PromQL échoue. Pour distinguer une absence de données d'un refus :
-dans **Explore**, lancer une requête « Builder », qui affiche l'erreur, puis vérifier le nom de la
-métrique dans Metrics Explorer. Ce plugin plante aussi sur une requête qui ne contient que
-`promQLQuery` : garder `timeSeriesList` dans le JSON (vérifié par les tests de `infra/runners`).
+- **Alertes** : dans Cloud Monitoring, pas dans Grafana.
 
 ## Sources (consultées le 29 octobre 2026)
 

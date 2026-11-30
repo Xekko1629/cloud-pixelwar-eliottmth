@@ -77,18 +77,6 @@ variable "arc_chart_version" {
   default     = "0.14.2"
 }
 
-variable "enable_grafana" {
-  description = "Deploy Grafana (OBS-06); needs the grafana account of infra/iam and a version of the grafana-admin secret"
-  type        = bool
-  default     = false
-}
-
-variable "grafana_chart_version" {
-  description = "Version of the Grafana chart (grafana-community)"
-  type        = string
-  default     = "14.7.0"
-}
-
 variable "external_secrets_chart_version" {
   description = "Version of the External Secrets Operator chart"
   type        = string

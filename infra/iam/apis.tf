@@ -2,7 +2,7 @@
 # the CI deployer never needs to enable services. infra/bootstrap still enables
 # a subset until it is removed; disable_on_destroy = false keeps both harmless.
 locals {
-  apis = toset([
+  apis = setunion(toset(local.prd_apis), [
     # CI identities (Workload Identity Federation)
     "cloudresourcemanager.googleapis.com",
     "iam.googleapis.com",
@@ -40,6 +40,9 @@ locals {
     "cloudtrace.googleapis.com",
     "telemetry.googleapis.com",
   ])
+
+  # Access to Grafana (infra/grafana), prd only
+  prd_apis = var.enable_runners ? ["iap.googleapis.com"] : []
 }
 
 resource "google_project_service" "apis" {

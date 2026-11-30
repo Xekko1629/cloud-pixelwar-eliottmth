@@ -10,6 +10,7 @@
 - [Déploiement du stack serverless](../infra/serverless/README.md)
 - [Gateway, contrat des backends et migration des states](../infra/gateway/README.md)
 - [Frontend : image, configuration et service Cloud Run](../infra/frontend/README.md)
+- [Grafana : accès par IAP, mise en service et diagnostic](../infra/grafana/README.md)
 
 ## Développement et intégration
 

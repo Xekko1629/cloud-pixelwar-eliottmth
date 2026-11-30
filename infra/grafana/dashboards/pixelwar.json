@@ -568,8 +568,12 @@
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "text",
                 "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
               },
               {
                 "color": "red",
@@ -589,7 +593,10 @@
           "values": false
         },
         "colorMode": "background",
-        "graphMode": "none"
+        "graphMode": "none",
+        "text": {
+          "valueSize": 48
+        }
       }
     },
     {
