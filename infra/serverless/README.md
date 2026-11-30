@@ -75,7 +75,8 @@ du worker, retry de 10 à 60 s, DLQ et abonnement d'inspection, 7 jours de réte
 - `use_discord_proxy=true` route `/discord/interactions` vers le proxy.
 - Ces trois flags n'ont aucun effet en prd ; leurs valeurs par défaut sont `false`.
 
-Revenir vers hello change seulement `use_discord_proxy` : désactiver le pipeline
+La sonde hello est retirée de dev (`enable_discord_hello = false`, 29/11) : revenir vers
+elle demande de la réactiver avant `use_discord_proxy = false`. Désactiver le pipeline
 ou la livraison supprimerait les abonnements et leurs messages. Voir
 [le déploiement dev du parcours `/draw`](../../docs/deploy-draw-path.md).
 

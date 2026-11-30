@@ -81,8 +81,10 @@ et la sortie `gateway_contract` refuse la bascule sans livraison.
 
 ## Revenir en arrière
 
-Remettre seulement `use_discord_proxy = false` et redéployer : la Gateway revient
-sur la sonde hello. Ne jamais passer `enable_discord_delivery` ni
+La sonde hello est retirée de dev depuis le 29/11 (SRV-09, `enable_discord_hello = false`) :
+`use_discord_proxy = false` laisserait `/discord/interactions` sans backend. Revenir en
+arrière se fait donc en redéployant la version précédente du proxy. Pour retrouver
+la sonde, remettre `enable_discord_hello = true` avant `use_discord_proxy = false`. Ne jamais passer `enable_discord_delivery` ni
 `enable_discord_pipeline` à `false` : cela supprimerait les abonnements et les
 messages qu'ils contiennent.
 
