@@ -208,7 +208,8 @@ Logs d'un groupe, une ligne par transaction (pas par pixel) :
 | `event_type` | Sévérité | Quand |
 | --- | --- | --- |
 | `draw.group.committed` | INFO | Un groupe de `group_size` pixels a été écrit en une transaction |
-| `draw.group.fallback` | WARNING | Le groupe a échoué sur une erreur de données ; ses `group_size` pixels sont rejoués un par un |
+| `draw.group.budget_split` | WARNING | Le groupe dépasse le budget d'une transaction (450 documents ou octets estimés, `DrawGroupTooLargeError`) ; il est renvoyé en deux moitiés, l'une après l'autre, coupées à nouveau si besoin, chacune journalisée avec sa propre issue. Le budget est vérifié avant toute écriture : l'essai raté n'a pas d'effet |
+| `draw.group.fallback` | WARNING | Le groupe a échoué sur une autre erreur de données (tuile corrompue, `event_id` réutilisé) ; ses `group_size` pixels sont rejoués un par un |
 | `draw.group.split` | WARNING | Le groupe a été annulé par Firestore à chaque tentative (contention) ; il est retenté une fois en deux moitiés, l'une après l'autre, chacune journalisée avec sa propre issue |
 | `draw.group.contention` | WARNING | Une moitié a encore été annulée à chaque tentative ; ses `group_size` pixels sont refusés (`503`) et relivrés plus tard par Pub/Sub, sans rejeu un par un ni nouvelle coupe |
 
@@ -274,9 +275,10 @@ rien. Au-delà de 10, la validation refuse : revoir d'abord le budget
 La démonstration de montée en charge change seulement
 `draw_worker_max_instances` (2, puis 4, puis 5) ; voir le
 [protocole de mesure](draw-throughput.md). Le passage à l'échelle n'est linéaire que
-si les pixels viennent de joueurs différents : chaque transaction écrit
-`users/{uid}`, donc un seul joueur sur plusieurs instances crée de la contention
-(`draw.group.fallback`).
+si les pixels touchent des tuiles différentes : Pub/Sub répartit les pixels au
+hasard entre les instances, qui écrivent alors les mêmes tuiles chaudes et entrent en
+contention (`draw.group.split`, `draw.group.contention` ; mesures multi-comptes du
+29/11). Un pixel web n'écrit pas `users/{uid}` (ADR-0017).
 
 Le timeout total et les reprises
 doivent rester compatibles avec le token Discord de 15 minutes (tentatives avant la

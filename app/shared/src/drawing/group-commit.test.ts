@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DrawCommand, DrawResult } from './command';
+import { DrawGroupTooLargeError } from './group';
 import { createGroupCommit } from './group-commit';
 
 const command = (id: number): DrawCommand => ({
@@ -109,6 +110,54 @@ describe('createGroupCommit', () => {
       .toEqual([[4, 'split'], [2, 'contention'], [2, 'contention']]);
     // The instance is free again at once: the next command is processed.
     expect(await process(command(5))).toMatchObject({ tag: 'one' });
+  });
+
+  it('halves a group above the budget until it fits, never one by one', async () => {
+    const first = gate();
+    const one = vi.fn(async (input: DrawCommand) => { if (input.event_id === command(1).event_id) await first.promise; return result(input, 'one'); });
+    // At most 2 commands fit in one transaction.
+    const group = vi.fn(async (inputs: readonly DrawCommand[]) => {
+      if (inputs.length > 2) throw new DrawGroupTooLargeError();
+      return inputs.map((input) => result(input, 'group'));
+    });
+    const onGroup = vi.fn();
+    const process = createGroupCommit(one, group, { max_group: 32, onGroup });
+    const answers = [1, 2, 3, 4, 5, 6, 7].map((id) => process(command(id)).then((r) => (r as unknown as { tag: string }).tag));
+    first.open();
+    // A half of one command goes alone: its own transaction, as before groups.
+    expect(await Promise.all(answers)).toEqual(['one', 'group', 'group', 'one', 'group', 'group', 'one']);
+    expect(group.mock.calls.map(([inputs]) => inputs.length)).toEqual([6, 3, 2, 3, 2]);
+    expect(onGroup.mock.calls.slice(1).map(([event]) => [event.size, event.outcome]))
+      .toEqual([[6, 'budget_split'], [3, 'budget_split'], [2, 'committed'], [1, 'single'], [3, 'budget_split'], [2, 'committed'], [1, 'single']]);
+  });
+
+  it('keeps the contention split for a half of a group above the budget', async () => {
+    const first = gate();
+    const one = vi.fn(async (input: DrawCommand) => { if (input.event_id === command(1).event_id) await first.promise; return result(input, 'one'); });
+    const aborted = Object.assign(new Error('10 ABORTED'), { code: 10 });
+    const group = vi.fn(async (inputs: readonly DrawCommand[]): Promise<DrawResult[]> => {
+      if (inputs.length > 4) throw new DrawGroupTooLargeError();
+      if (inputs.some((input) => input.event_id === command(2).event_id)) throw aborted;
+      return inputs.map((input) => result(input, 'group'));
+    });
+    const onGroup = vi.fn();
+    const process = createGroupCommit(one, group, { max_group: 32, onGroup });
+    const answers = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((id) => process(command(id)).then((r) => (r as unknown as { tag: string }).tag, () => 'refused'));
+    first.open();
+    expect(await Promise.all(answers)).toEqual(['one', 'refused', 'refused', 'group', 'group', 'group', 'group', 'group', 'group']);
+    expect(onGroup.mock.calls.slice(1).map(([event]) => [event.size, event.outcome]))
+      .toEqual([[8, 'budget_split'], [4, 'split'], [2, 'contention'], [2, 'committed'], [4, 'committed']]);
+  });
+
+  it('replays a group one by one on a data error that is not the budget', async () => {
+    const first = gate();
+    const one = vi.fn(async (input: DrawCommand) => { if (input.event_id === command(1).event_id) await first.promise; return result(input, 'one'); });
+    const onGroup = vi.fn();
+    const process = createGroupCommit(one, vi.fn(async () => { throw new DrawGroupTooLargeError(); }), { max_group: 32, onGroup, isTooLarge: () => false });
+    const answers = [1, 2, 3].map((id) => process(command(id)));
+    first.open();
+    await Promise.all(answers);
+    expect(onGroup.mock.calls.slice(1).map(([event]) => event.outcome)).toEqual(['fallback']);
   });
 
   it('lets the caller decide what contention is', async () => {

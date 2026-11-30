@@ -63,8 +63,10 @@ dans l'ordre `compareEvents` :
 
 Toute erreur (tuile corrompue, configuration invalide, budget de documents ou
 d'octets dépassé : `DrawGroupTooLargeError`) fait échouer le groupe entier sans rien
-écrire. `createGroupCommit` rejoue alors chaque commande seule avec
-`createDrawProcessor`.
+écrire. Sur `DrawGroupTooLargeError`, `createGroupCommit` coupe le groupe en deux
+moitiés, et recommence jusqu'à ce qu'il tienne, au pire en commandes seules
+(`draw.group.budget_split`). Sur une autre erreur de données, il rejoue chaque
+commande seule avec `createDrawProcessor` (`draw.group.fallback`).
 
 ## Refus et erreurs techniques
 
