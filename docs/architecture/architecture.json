@@ -451,8 +451,7 @@
       "group": "Identités (stack iam)",
       "status": "deployed",
       "terraform": [
-        "iam:google_secret_manager_secret.arc_github_app",
-        "iam:google_secret_manager_secret.grafana_admin"
+        "iam:google_secret_manager_secret.arc_github_app"
       ]
     },
     {
