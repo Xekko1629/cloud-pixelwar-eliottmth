@@ -61,6 +61,29 @@ run "push_with_its_own_dlq" {
   }
 }
 
+run "no_filter_by_default" {
+  command = plan
+  assert {
+    condition     = google_pubsub_subscription.main.filter == null
+    error_message = "Existing subscriptions keep receiving every message: their filter must not change."
+  }
+}
+
+run "filters_one_shard" {
+  command = apply
+  variables { filter = "attributes.shard = \"3\"" }
+  assert {
+    condition     = google_pubsub_subscription.main.filter == "attributes.shard = \"3\""
+    error_message = "A shard subscription only receives the messages of its shard."
+  }
+}
+
+run "reject_free_form_filter" {
+  command = plan
+  variables { filter = "hasPrefix(attributes.shard, \"1\") OR true" }
+  expect_failures = [var.filter]
+}
+
 run "more_attempts_for_a_bursty_worker" {
   command = plan
   variables { max_delivery_attempts = 10 }

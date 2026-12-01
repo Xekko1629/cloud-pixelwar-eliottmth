@@ -52,9 +52,20 @@ run "disabled_by_default" {
     condition = (
       length(module.pixel_draw_web) == 0 && length(module.draw_shard) == 0 && length(module.draw_shard_source) == 0 &&
       length(module.draw_shard_subscription) == 0 && length(google_project_iam_member.draw_shard_firestore) == 0 &&
-      !contains(keys(google_service_account_iam_member.push_token_creator), "draw_shard")
+      length([for key in keys(google_service_account_iam_member.push_token_creator) : key if startswith(key, "draw_shard")]) == 0
     )
-    error_message = "No draw-shards resource without opt-in: the live draw path is unchanged."
+    error_message = "No draw-shards resource without opt-in."
+  }
+  assert {
+    condition     = module.draw_worker_subscription[0].filter == null
+    error_message = "The draw-worker subscription keeps receiving every pixel-draw message."
+  }
+  assert {
+    condition = (
+      module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw" &&
+      !contains(keys(module.web_proxy[0].environment_variables), "DRAW_SHARDS")
+    )
+    error_message = "Flag off: the web-proxy publishes on pixel-draw exactly as before."
   }
 }
 
@@ -67,6 +78,10 @@ run "dev_only" {
   assert {
     condition     = length(module.draw_shard) == 0 && length(module.pixel_draw_web) == 0
     error_message = "The experiment never reaches prd, even with the flag."
+  }
+  assert {
+    condition     = module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw"
+    error_message = "In prd, web pixels stay on pixel-draw."
   }
 }
 
@@ -83,38 +98,65 @@ run "needs_the_draw_delivery" {
   }
 }
 
-run "one_shard_fed_by_pixel_draw_web" {
+run "refuse_more_than_eight_shards" {
+  command = plan
+  variables {
+    enable_draw_shards = true
+    draw_shard_count   = 9
+  }
+  expect_failures = [var.draw_shard_count]
+}
+
+run "four_shards_fed_by_pixel_draw_web" {
   command = apply
   variables { enable_draw_shards = true }
 
   assert {
     condition = (
       module.pixel_draw_web[0].name == "pixel-draw-web" &&
-      module.draw_shard_subscription[0].path == "projects/pixelwar-test/subscriptions/draw-shard" &&
-      module.draw_shard_subscription[0].max_delivery_attempts == 20 &&
-      contains(keys(google_service_account_iam_member.push_token_creator), "draw_shard")
+      length(module.draw_shard) == 4 && length(module.draw_shard_subscription) == 4 &&
+      alltrue([for index in ["0", "1", "2", "3"] : (
+        module.draw_shard_subscription[index].path == "projects/pixelwar-test/subscriptions/draw-shard-${index}" &&
+        module.draw_shard_subscription[index].max_delivery_attempts == 20 &&
+        module.draw_shard_subscription[index].filter == "attributes.shard = \"${index}\"" &&
+        contains(keys(google_service_account_iam_member.push_token_creator), "draw_shard_${index}")
+      )])
     )
-    error_message = "One push subscription without filter on the new topic, with its own token grant."
+    error_message = "One push subscription per shard on the new topic, each with its own token grant."
+  }
+  assert {
+    condition = alltrue([for index in ["0", "1", "2", "3"] : (
+      module.draw_shard[index].service_type == "worker" && module.draw_shard[index].max_instances == 1 &&
+      module.draw_shard[index].concurrency == 1000 && module.draw_shard[index].memory == "1Gi" &&
+      module.draw_shard[index].timeout_seconds == 60 &&
+      module.draw_shard[index].environment_variables.PIXEL_DRAW_WEB_SUBSCRIPTION == "projects/pixelwar-test/subscriptions/draw-shard-${index}" &&
+      module.draw_shard[index].environment_variables.DRAW_SHARDS == "4" &&
+      module.draw_shard[index].environment_variables.DRAW_SHARD_INDEX == index &&
+      google_project_iam_member.draw_shard_firestore[index].role == "roles/datastore.user"
+    )])
+    error_message = "One private instance per shard, 1 000 pushes waiting for their batch, told its index and N."
   }
   assert {
     condition = (
-      module.draw_shard[0].service_type == "worker" && module.draw_shard[0].max_instances == 1 &&
-      module.draw_shard[0].concurrency == 1000 && module.draw_shard[0].memory == "1Gi" &&
-      module.draw_shard[0].timeout_seconds == 60 &&
-      module.draw_shard[0].environment_variables.PIXEL_DRAW_WEB_SUBSCRIPTION == "projects/pixelwar-test/subscriptions/draw-shard" &&
-      module.draw_shard[0].environment_variables.APP_ENV == "dev"
-    )
-    error_message = "One private instance, 1 000 pushes waiting for their batch."
-  }
-  assert {
-    condition     = google_project_iam_member.draw_shard_firestore[0].role == "roles/datastore.user"
-    error_message = "draw-shard reads and writes tiles, deltas and config/global."
-  }
-  assert {
-    condition = (
-      module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw" &&
+      module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw-web" &&
+      module.web_proxy[0].environment_variables.DRAW_SHARDS == "4" &&
       length(module.draw_worker_subscription) == 1 && module.draw_worker[0].max_instances == 5
     )
-    error_message = "Step 2 leaves the web-proxy on pixel-draw and the draw-worker as it is."
+    error_message = "Web pixels go to the shards with N; Discord keeps pixel-draw and the draw-worker."
+  }
+}
+
+run "one_shard_receives_its_shard_only" {
+  command = plan
+  variables {
+    enable_draw_shards = true
+    draw_shard_count   = 2
+  }
+  assert {
+    condition = (
+      length(module.draw_shard) == 2 &&
+      module.draw_shard_subscription["1"].path == "projects/pixelwar-test/subscriptions/draw-shard-1"
+    )
+    error_message = "draw_shard_count sets the number of shards."
   }
 }

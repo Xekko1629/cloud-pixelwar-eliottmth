@@ -5,7 +5,8 @@ vi.mock('@google-cloud/pubsub', () => ({ PubSub: class {
   constructor(options: unknown) { mocks.construct(options); }
   topic(...args: unknown[]) { mocks.topic(...args); return { publishMessage: mocks.publishMessage }; }
 } }));
-import { createDrawPublisher } from './publisher';
+import { drawShardOf } from '@pixelwar/shared/grid';
+import { createDrawPublisher, shardCount } from './publisher';
 import { webDrawEvents } from './request';
 
 const [event] = webDrawEvents([{ x: 1, y: 2, color: 3 }], { uid: '423456789012345678', name: 'Synthetic user' }, 0).events;
@@ -32,5 +33,20 @@ describe('pixel-draw publisher', () => {
     const [message] = publishMessage.mock.calls[0];
     expect(JSON.parse(message.data.toString('utf8'))).toEqual(event);
     expect(message.attributes).toEqual(attributes);
+  });
+
+  it('adds the shard of the pixel region when publishing to the shards (draw-shards)', async () => {
+    const publishMessage = vi.fn().mockResolvedValue('1');
+    const topic = vi.fn().mockReturnValue({ publishMessage });
+    const publish = createDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', { topic } as unknown as PubSub, 4);
+    await publish(event, attributes);
+    expect(publishMessage.mock.calls[0][0].attributes).toEqual({ ...attributes, shard: String(drawShardOf(1, 2, 4)) });
+    expect(topic).toHaveBeenCalledWith('pixel-draw-web', expect.anything());
+  });
+
+  it('reads DRAW_SHARDS only as an integer from 1 to 64', () => {
+    expect(shardCount(undefined)).toBeUndefined();
+    expect(shardCount('4')).toBe(4);
+    for (const value of ['0', '65', '04', '1.5', 'x', '']) expect(shardCount(value)).toBeUndefined();
   });
 });

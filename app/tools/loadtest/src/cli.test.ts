@@ -92,16 +92,21 @@ describe('loadtest cli', () => {
   });
   it('plans and publishes on pixel-draw-web for the draw-shards experiment, and refuses another topic', async () => {
     const lines: string[] = [];
-    await run(['plan', ...load, '--topic', 'pixel-draw-web'], {}, (line) => lines.push(line));
+    await run(['plan', ...load, '--topic', 'pixel-draw-web', '--shards', '4'], {}, (line) => lines.push(line));
     expect(lines[1]).toBe('Area: x 0..66, y 0..0; topic pixel-draw-web of cloud-pixelwar-dev.');
     const out = join(dir, 'shard.json'); const printed: string[] = [];
     const publish = vi.fn(async () => record);
-    await run(['publish', ...load, '--topic', 'pixel-draw-web', '--out', out], {}, (line) => printed.push(line), undefined, publish);
-    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ topic: 'pixel-draw-web' }), expect.anything());
+    await run(['publish', ...load, '--topic', 'pixel-draw-web', '--shards', '4', '--out', out], {}, (line) => printed.push(line), undefined, publish);
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ topic: 'pixel-draw-web', shards: 4 }), expect.anything());
     expect(printed.join('\n')).toContain('service_name="draw-shard"');
     const errors: string[] = [];
     expect(await main(['plan', ...load, '--topic', 'pixel-processed'], {}, () => {}, (line) => errors.push(line))).toBe(1);
     expect(errors).toEqual(['--topic must be one of pixel-draw, pixel-draw-web.']);
+    // Without the shard attribute, no shard subscription would receive the pixels.
+    errors.length = 0;
+    expect(await main(['plan', ...load, '--topic', 'pixel-draw-web'], {}, () => {}, (line) => errors.push(line))).toBe(1);
+    expect(await main(['plan', ...load, '--shards', '4'], {}, () => {}, (line) => errors.push(line))).toBe(1);
+    expect(errors).toEqual(Array(2).fill('--shards (1 to 64) is required with --topic pixel-draw-web, and only there.'));
   });
   it('summarizes the draw-shard batches of a run', async () => {
     const runFile = join(dir, 'shard-run.json'); const logs = join(dir, 'shard-logs.json'); const lines: string[] = [];

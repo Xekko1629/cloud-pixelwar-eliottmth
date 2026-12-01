@@ -65,3 +65,14 @@ variable "labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "filter" {
+  description = "Pub/Sub filter on message attributes, e.g. attributes.shard = \"0\"; null delivers every message. Immutable: a change recreates the subscription and drops its backlog"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.filter == null || can(regex("^attributes\\.[a-z_]+ = \"[0-9a-z_-]+\"$", var.filter))
+    error_message = "filter must be null or a single attributes.<name> = \"<value>\" equality."
+  }
+}

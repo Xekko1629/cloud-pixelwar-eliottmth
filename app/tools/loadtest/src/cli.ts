@@ -10,11 +10,11 @@ import { shardLogFilter, summarizeShard } from './shard-report';
 const USAGE = [
   'Usage:',
   '  loadtest send --strokes N --pixels P --x X --y Y --out RUN.json',
-  '  loadtest plan --project ID --accounts A --pixels P --rate R --x X --y Y --spread S [--topic T]',
-  '  loadtest publish --project ID --accounts A --pixels P --rate R --x X --y Y --spread S [--topic T] --out RUN.json',
+  '  loadtest plan --project ID --accounts A --pixels P --rate R --x X --y Y --spread S [--topic T --shards N]',
+  '  loadtest publish --project ID --accounts A --pixels P --rate R --x X --y Y --spread S [--topic T --shards N] --out RUN.json',
   '  loadtest report --run RUN.json --logs LOGS.json',
   '  loadtest shard-report --run RUN.json --logs LOGS.json',
-  '  T: pixel-draw (default, draw-worker) or pixel-draw-web (draw-shard experiment)',
+  '  T: pixel-draw (default, draw-worker) or pixel-draw-web (draw-shard experiment, with N = draw_shard_count)',
 ].join('\n');
 
 function options(args: string[], allowed: string[], optional: string[] = []): Record<string, string> {
@@ -35,6 +35,7 @@ const publishSettings = (values: Record<string, string>): PublishSettings => {
     project: values.project, accounts: integer(values.accounts), pixels: integer(values.pixels), rate: integer(values.rate),
     x: integer(values.x), y: integer(values.y), spread: integer(values.spread),
     topic: (values.topic ?? LOAD_TOPIC) as LoadTopic,
+    ...(values.shards !== undefined ? { shards: integer(values.shards) } : {}),
   };
   validatePublishSettings(settings);
   return settings;
@@ -47,7 +48,7 @@ export async function run(
   const [command, ...rest] = args;
   if (command === 'plan') {
     // Publishes nothing: what `publish` would send, to check zones and duration first.
-    const settings = publishSettings(options(rest, PUBLISH_OPTIONS, ['topic']));
+    const settings = publishSettings(options(rest, PUBLISH_OPTIONS, ['topic', 'shards']));
     const strokes = accountStrokes(settings, 0);
     const pixels = strokes.flatMap((s) => s.events.map((e) => e.payload.pixels[0]));
     // A loop, not Math.min(...): 200,000 arguments would overflow the stack.
@@ -58,12 +59,12 @@ export async function run(
     return;
   }
   if (command === 'publish') {
-    const values = options(rest, [...PUBLISH_OPTIONS, 'out'], ['topic']);
+    const values = options(rest, [...PUBLISH_OPTIONS, 'out'], ['topic', 'shards']);
     const settings = publishSettings(values);
     const file = await open(values.out, 'wx').catch(() => { throw new Error('--out must be a new file.'); });
     let record: RunRecord;
     try {
-      record = await publish(settings, { publish: createLoadPublisher(settings.project, undefined, settings.topic) });
+      record = await publish(settings, { publish: createLoadPublisher(settings.project, undefined, settings.topic, settings.shards) });
       await file.writeFile(`${JSON.stringify(record, null, 2)}\n`);
     } finally { await file.close(); }
     const complete = record.results.filter((s) => s.status === 202).length;

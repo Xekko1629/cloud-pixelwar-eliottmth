@@ -40,6 +40,8 @@ resource "google_pubsub_subscription" "main" {
   ack_deadline_seconds       = var.ack_deadline_seconds
   message_retention_duration = local.retention
   retain_acked_messages      = false
+  # Immutable: changing it recreates the subscription and drops its backlog.
+  filter = var.filter
   expiration_policy { ttl = "" }
 
   push_config {

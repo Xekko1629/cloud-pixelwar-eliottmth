@@ -35,7 +35,7 @@ module "web_proxy" {
   concurrency = 16
   # One request publishes up to 500 messages, each bounded to 5 s.
   timeout_seconds = 15
-  environment_variables = {
+  environment_variables = merge({
     APP_ENV              = var.environment
     GOOGLE_CLOUD_PROJECT = var.project_id
     PIXEL_DRAW_TOPIC     = local.pixel_draw_topic
@@ -45,7 +45,14 @@ module "web_proxy" {
     # function exists, and an unknown value in this map makes the google provider fail the
     # apply ("inconsistent final plan", dev 27/11 16:20 UTC).
     QUOTA_RESERVER_URL = local.quota_reserver_url
-  }
+    },
+    # draw-shards experiment (dev): web pixels go to the shards with their `shard` attribute;
+    # Discord stays on pixel-draw. Flag off: exactly the variables above.
+    local.draw_shards_enabled ? {
+      PIXEL_DRAW_TOPIC = local.pixel_draw_web_topic
+      DRAW_SHARDS      = tostring(var.draw_shard_count)
+    } : {},
+  )
 }
 
 module "tile_reader_source" {

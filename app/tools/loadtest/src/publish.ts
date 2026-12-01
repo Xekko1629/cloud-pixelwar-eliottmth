@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { PubSub } from '@google-cloud/pubsub';
+import { MAX_DRAW_SHARDS, drawShardOf } from '@pixelwar/shared/grid';
 import { webDrawEvents, type WebDrawEvent } from '../../../functions/web-proxy/src/request';
 import type { RunRecord, StrokeOutcome } from './send';
 
@@ -17,7 +18,11 @@ export type LoadTopic = typeof LOAD_TOPICS[number];
 export const MAX_ACCOUNTS = 100_000;
 /** All accounts together: the events are built in memory (about 80 MB) and their ids saved in the run file. */
 export const MAX_TOTAL_PIXELS = 200_000;
-export const MAX_PIXELS_PER_ACCOUNT = 500;
+/**
+ * 20 000: the "one account, one block" scenario of the draw-shards experiment (as 40 strokes
+ * of 500 pixels through the web-proxy). A real browser stroke stays at 500 pixels.
+ */
+export const MAX_PIXELS_PER_ACCOUNT = 20_000;
 export const MAX_RATE = 2000;
 /** Synthetic uids 900000000000000001 to 900000000000100000: valid snowflakes, far from real Discord ids. */
 export const LOAD_UID_PREFIX = '900000000000';
@@ -36,6 +41,8 @@ export interface PublishSettings {
   spread: number;
   /** Default pixel-draw. */
   topic?: LoadTopic;
+  /** pixel-draw-web only (required there): the shard count, for the `shard` attribute. */
+  shards?: number;
 }
 
 export function validatePublishSettings(settings: PublishSettings): void {
@@ -48,6 +55,9 @@ export function validatePublishSettings(settings: PublishSettings): void {
   if (!bounded(settings.spread, ROW, 100_000)) throw new Error(`--spread must be between ${ROW} and 100000.`);
   if (!Number.isSafeInteger(settings.x) || !Number.isSafeInteger(settings.y)) throw new Error('--x and --y must be integers.');
   if (settings.topic !== undefined && !LOAD_TOPICS.includes(settings.topic)) throw new Error(`--topic must be one of ${LOAD_TOPICS.join(', ')}.`);
+  if (settings.topic === 'pixel-draw-web' ? !bounded(settings.shards ?? Number.NaN, 1, MAX_DRAW_SHARDS) : settings.shards !== undefined) {
+    throw new Error(`--shards (1 to ${MAX_DRAW_SHARDS}) is required with --topic pixel-draw-web, and only there.`);
+  }
 }
 
 export const loadUid = (account: number) => `${LOAD_UID_PREFIX}${pad(account)}`;
@@ -78,13 +88,20 @@ export const newTraceparent = () => `00-${randomBytes(16).toString('hex')}-${ran
 
 export type PublishOne = (event: WebDrawEvent, attributes: Record<string, string>) => Promise<unknown>;
 
-export function createLoadPublisher(project: string, client?: PubSub, topicName: LoadTopic = LOAD_TOPIC): PublishOne {
+export function createLoadPublisher(project: string, client?: PubSub, topicName: LoadTopic = LOAD_TOPIC, shards?: number): PublishOne {
   if (project !== LOAD_PROJECT) throw new Error(`--project must be ${LOAD_PROJECT}.`);
   if (!LOAD_TOPICS.includes(topicName)) throw new Error(`--topic must be one of ${LOAD_TOPICS.join(', ')}.`);
   const topic = (client ?? new PubSub({ projectId: project })).topic(topicName, {
     batching: { maxMessages: 100, maxMilliseconds: 10 },
   });
-  return (event, attributes) => topic.publishMessage({ data: Buffer.from(JSON.stringify(event)), attributes });
+  // As the web-proxy does for pixel-draw-web: the subscriptions of the shards filter on it.
+  return (event, attributes) => {
+    const [pixel] = event.payload.pixels;
+    return topic.publishMessage({
+      data: Buffer.from(JSON.stringify(event)),
+      attributes: shards ? { ...attributes, shard: String(drawShardOf(pixel.x, pixel.y, shards)) } : attributes,
+    });
+  };
 }
 
 export interface PublishDeps {

@@ -5,7 +5,10 @@ seulement) et écrit les tuiles par lots, en propriétaire unique de sa zone
 (`app/shared/src/drawing/shard.ts`). Pas de `processed_events`, pas de résultat publié :
 le `204` part après le commit qui contient le pixel.
 
-Expérience du 01/12/2026, derrière `enable_draw_shards` (dev seulement). Plan :
+Expérience du 01/12/2026, derrière `enable_draw_shards` (dev seulement) : `draw_shard_count`
+services `draw-shard-<i>`, chacun abonné aux messages dont l'attribut `shard` vaut `<i>`
+(`drawShardOf`, région du pixel). Un pixel mal routé est journalisé (`draw.shard.misrouted`)
+et dessiné quand même : les préconditions protègent les tuiles. Plan :
 `pixelwar-notes-personnelles/plans/2026-12-01-draw-shards.md`.
 
 ## Carte des fichiers
