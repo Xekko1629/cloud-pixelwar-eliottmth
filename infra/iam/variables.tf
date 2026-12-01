@@ -46,10 +46,9 @@ variable "deployer_roles" {
     # infra/gateway: API, configs, gateway, and the managed service it enables
     "roles/apigateway.admin",
     "roles/serviceusage.serviceUsageAdmin",
-    # Enabling the gateway's managed service (<api>.apigateway.<project>.cloud.goog) needs
-    # servicemanagement.services.bind, in no role above: this role holds only that permission.
-    # Without it, a first gateway apply fails with 403 (prd, 01/12); dev was enabled under editor.
-    "roles/servicemanagement.serviceConsumer",
+    # servicemanagement.services.bind (enabling the gateway managed service) is granted by
+    # the deployerManagedServiceBind custom role (deployer-iam.tf): no predefined role
+    # grantable on a project holds it without the rest of servicemanagement.admin.
     # Alert policies, dashboards and log-based metrics (OBS tickets)
     "roles/monitoring.editor",
     "roles/logging.configWriter",
