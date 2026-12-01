@@ -47,11 +47,19 @@ override_resource {
 }
 
 variables {
+  state_bucket            = "pixelwar-test-tfstate"
   project_id              = "pixelwar-test"
   environment             = "dev"
   enable_discord_pipeline = true
   enable_discord_delivery = true
   enable_web_api          = true
+}
+
+override_data {
+  target = data.terraform_remote_state.foundation
+  values = {
+    outputs = { alert_notification_channels = ["projects/pixelwar-test/notificationChannels/123"] }
+  }
 }
 
 run "disabled_by_default" {

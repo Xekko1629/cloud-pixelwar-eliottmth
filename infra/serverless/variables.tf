@@ -167,13 +167,7 @@ variable "draw_worker_max_instances" {
   }
 }
 
-variable "alert_notification_channels" {
-  description = "Monitoring notification channels of the alerts (OBS-01); empty: incidents are only shown in the console"
-  type        = list(string)
-  default     = []
-
-  validation {
-    condition     = alltrue([for channel in var.alert_notification_channels : can(regex("^projects/[a-z][a-z0-9-]{4,28}[a-z0-9]/notificationChannels/[0-9]+$", channel))])
-    error_message = "Each channel is projects/<project>/notificationChannels/<id>."
-  }
+variable "state_bucket" {
+  description = "Environment state bucket, holding the infra/foundation state (alert channels)"
+  type        = string
 }

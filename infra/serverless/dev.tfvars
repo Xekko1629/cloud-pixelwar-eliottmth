@@ -1,5 +1,6 @@
 project_id           = "cloud-pixelwar-dev"
 environment          = "dev"
+state_bucket         = "cloud-pixelwar-eliottmth-dev-tfstate"
 enable_discord_hello = false # Probe removed on 29/11 (SRV-09): the discord-proxy covers it.
 enable_auth_proxy    = true
 

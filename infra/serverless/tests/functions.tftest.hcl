@@ -11,8 +11,16 @@ mock_provider "archive" {
 mock_provider "google-beta" {}
 
 variables {
-  project_id  = "pixelwar-test"
-  environment = "dev"
+  state_bucket = "pixelwar-test-tfstate"
+  project_id   = "pixelwar-test"
+  environment  = "dev"
+}
+
+override_data {
+  target = data.terraform_remote_state.foundation
+  values = {
+    outputs = { alert_notification_channels = ["projects/pixelwar-test/notificationChannels/123"] }
+  }
 }
 
 run "bootstrap_build_inputs" {

@@ -59,8 +59,16 @@ override_resource {
 }
 
 variables {
-  project_id  = "pixelwar-test"
-  environment = "dev"
+  state_bucket = "pixelwar-test-tfstate"
+  project_id   = "pixelwar-test"
+  environment  = "dev"
+}
+
+override_data {
+  target = data.terraform_remote_state.foundation
+  values = {
+    outputs = { alert_notification_channels = ["projects/pixelwar-test/notificationChannels/123"] }
+  }
 }
 
 run "disabled_by_default" {
@@ -81,7 +89,7 @@ run "disabled_by_default" {
       length(google_project_service_identity.discord_pubsub) == 0 &&
       length(google_service_account_iam_member.push_token_creator) == 0 &&
       length(google_project_iam_member.draw_worker_firestore) == 0 &&
-      length(google_monitoring_alert_policy.dlq_not_empty) == 0 &&
+      length(google_monitoring_alert_policy.application) == 0 &&
       length(google_monitoring_alert_policy.oldest_unacked_message) == 0
     )
     error_message = "No /draw function, topic, subscription, IAM grant or alert may exist without opt-in."
@@ -101,7 +109,7 @@ run "phase_one_creates_functions_and_topics_without_delivery" {
       module.pixel_rejected[0].name == "pixel-rejected" &&
       length(module.command_worker_subscription) == 0 && length(module.draw_worker_subscription) == 0 &&
       length(google_service_account_iam_member.push_token_creator) == 0 &&
-      length(google_monitoring_alert_policy.dlq_not_empty) == 0 &&
+      length(google_monitoring_alert_policy.application) == 0 &&
       output.gateway_contract.backends.discord.function_name == "discord-hello"
     )
     error_message = "Phase 1 creates the workers and topics, without push delivery and without switching hello."
@@ -169,13 +177,21 @@ run "delivery_wires_the_draw_path" {
   }
   assert {
     condition = (
-      length(google_monitoring_alert_policy.dlq_not_empty) == 1 &&
-      length(google_monitoring_alert_policy.dlq_not_empty[0].notification_channels) == 0 &&
-      strcontains(google_monitoring_alert_policy.dlq_not_empty[0].conditions[0].condition_threshold[0].filter, "monitoring.regex.full_match(\".*-dlq-inspect\")") &&
-      google_monitoring_alert_policy.dlq_not_empty[0].conditions[0].condition_threshold[0].threshold_value == 0 &&
-      google_monitoring_alert_policy.dlq_not_empty[0].conditions[0].condition_threshold[0].comparison == "COMPARISON_GT"
+      toset(keys(google_monitoring_alert_policy.application)) == toset(["dead_letters", "error_rate", "discord_latency"]) &&
+      alltrue([for alert in google_monitoring_alert_policy.application : alert.notification_channels == tolist(["projects/pixelwar-test/notificationChannels/123"])])
     )
-    error_message = "One alert watches every DLQ inspection subscription and fires on the first message."
+    error_message = "Every alert of the application reaches the channels of infra/foundation (OBS-01)."
+  }
+  assert {
+    condition = alltrue([
+      for alert in google_monitoring_alert_policy.application :
+      alert.documentation[0].content != "" && alert.conditions[0].condition_prometheus_query_language[0].disable_metric_validation
+    ])
+    error_message = "Every alert says what to do, and may be created before its metric exists."
+  }
+  assert {
+    condition     = strcontains(google_monitoring_alert_policy.application["dead_letters"].conditions[0].condition_prometheus_query_language[0].query, "increase(pubsub_googleapis_com:subscription_dead_letter_message_count")
+    error_message = "New dead letters alert: a DLQ that is never emptied must not hide the next losses."
   }
   assert {
     condition = (
@@ -183,33 +199,11 @@ run "delivery_wires_the_draw_path" {
       strcontains(google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].filter, "oldest_unacked_message_age") &&
       strcontains(google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].filter, "NOT resource.labels.subscription_id = monitoring.regex.full_match(\".*-dlq-inspect\")") &&
       google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].threshold_value == 60 &&
-      google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].comparison == "COMPARISON_GT"
-    )
-    error_message = "One alert watches every source subscription, not the DLQ inspection ones, beyond 60 s."
-  }
-}
-
-run "dlq_alert_notifies_the_configured_channel" {
-  command = plan
-  variables {
-    enable_discord_pipeline     = true
-    enable_discord_delivery     = true
-    enable_discord_hello        = true
-    alert_notification_channels = ["projects/pixelwar-test/notificationChannels/123"]
-  }
-  assert {
-    condition = (
-      google_monitoring_alert_policy.dlq_not_empty[0].notification_channels == tolist(["projects/pixelwar-test/notificationChannels/123"]) &&
+      google_monitoring_alert_policy.oldest_unacked_message[0].conditions[0].condition_threshold[0].comparison == "COMPARISON_GT" &&
       google_monitoring_alert_policy.oldest_unacked_message[0].notification_channels == tolist(["projects/pixelwar-test/notificationChannels/123"])
     )
-    error_message = "The OBS-01 channel is passed by variable, never hard-coded."
+    error_message = "One alert watches every source subscription, not the DLQ inspection ones, beyond 60 s, and notifies."
   }
-}
-
-run "reject_malformed_notification_channel" {
-  command = plan
-  variables { alert_notification_channels = ["slack-alerts"] }
-  expect_failures = [var.alert_notification_channels]
 }
 
 run "delivery_wires_the_admin_path" {
@@ -322,7 +316,8 @@ run "prd_gets_the_same_path_but_never_the_probe" {
       length(module.discord_proxy) == 1 && length(module.command_worker) == 1 &&
       length(module.draw_worker) == 1 && length(module.discord_notifier) == 1 &&
       length(module.pixel_draw) == 1 && length(module.command_worker_subscription) == 1 &&
-      length(google_monitoring_alert_policy.dlq_not_empty) == 1 &&
+      length(google_monitoring_alert_policy.application) == 3 &&
+      length(google_monitoring_alert_policy.oldest_unacked_message) == 1 &&
       length(module.discord_hello) == 0 &&
       output.gateway_contract.backends.discord.function_name == "discord-proxy"
     )

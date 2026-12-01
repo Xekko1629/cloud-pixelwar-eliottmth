@@ -390,6 +390,13 @@ L'e-mail arrive en général en moins de 5 minutes, à chaque adresse. Une polit
 sur log envoie au plus une notification toutes les 5 minutes et l'incident se ferme
 seul au bout de 30 minutes. Remplacer le projet par `cloud-pixelwar-prod` pour prd.
 
+### Alertes de l'application
+
+Quatre alertes dans `infra/serverless/alerts.tf` : nouveaux messages en DLQ, plus de 5 % de 5xx,
+file en retard de plus de 60 s, `discord-proxy` lent. Seuils : [events.md](events.md), 7.3.
+Les comportements attendus n'alertent pas : refus de quota, 429 d'un worker saturé, signatures
+Discord rejetées. La saturation des nœuds n'a pas d'alerte : une CI qui tourne la fait monter.
+
 ### Jobs en attente d'un runner (prd)
 
 `infra/runners/monitoring.tf` alerte quand des jobs assignés n'ont pas de runner depuis
