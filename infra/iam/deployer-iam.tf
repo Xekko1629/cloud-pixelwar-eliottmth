@@ -55,3 +55,24 @@ resource "google_project_iam_member" "planner_resource_iam_read" {
   role    = google_project_iam_custom_role.planner_resource_iam_read.name
   member  = google_service_account.planner.member
 }
+
+# Enabling the managed service API Gateway creates for the API
+# (<api>.apigateway.<project>.cloud.goog) requires servicemanagement.services.bind.
+# roles/servicemanagement.serviceConsumer holds it but is not grantable on a project
+# (400 "not supported for this resource"); servicemanagement.admin would also let the
+# deployer create, delete and share services. Without it, the first gateway apply of an
+# environment fails with 403 (prd, 01/12/2026); dev was enabled while the deployer had editor.
+resource "google_project_iam_custom_role" "deployer_managed_service_bind" {
+  role_id     = "deployerManagedServiceBind"
+  title       = "Deployer managed service bind"
+  description = "Enable the API Gateway managed service in this project."
+  permissions = ["servicemanagement.services.bind"]
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_project_iam_member" "deployer_managed_service_bind" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.deployer_managed_service_bind.name
+  member  = google_service_account.deployer.member
+}

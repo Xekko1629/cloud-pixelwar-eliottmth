@@ -144,6 +144,15 @@ run "planner_resource_iam_read_only" {
   }
 }
 
+run "deployer_managed_service_bind_only" {
+  command = plan
+
+  assert {
+    condition     = toset(google_project_iam_custom_role.deployer_managed_service_bind.permissions) == toset(["servicemanagement.services.bind"])
+    error_message = "The managed service role only binds services: no create, delete or IAM on services."
+  }
+}
+
 run "deployer_least_privilege" {
   command = plan
 
