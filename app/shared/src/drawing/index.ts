@@ -6,6 +6,10 @@ export {
   DrawProcessingError, MAX_DRAW_AGE_MS, RESULT_RETENTION_MS, MAX_FUTURE_SKEW_MS,
   type DrawCommand, type DrawResult, type DrawOptions,
 } from './command';
+export {
+  createShardWriter, drawShardOf, SHARD_WINDOW_MS, SHARD_MAX_PENDING,
+  type ShardBatchEvent, type ShardOptions, type ShardOutcome, type ShardRejection, type ShardWriter,
+} from './shard';
 export { runDrawTransaction, isRetryableTransactionError, TRANSACTION_ATTEMPTS } from './retry';
 export {
   createQuotaReservation, parseReservationRequest, InvalidReservationRequest,

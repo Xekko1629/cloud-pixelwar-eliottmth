@@ -11,6 +11,9 @@ import type { RunRecord, StrokeOutcome } from './send';
 /** The only project this tool publishes to: never prd. */
 export const LOAD_PROJECT = 'cloud-pixelwar-dev';
 export const LOAD_TOPIC = 'pixel-draw';
+/** pixel-draw-web: the draw-shards experiment (one owner per zone, web pixels only). */
+export const LOAD_TOPICS = ['pixel-draw', 'pixel-draw-web'] as const;
+export type LoadTopic = typeof LOAD_TOPICS[number];
 export const MAX_ACCOUNTS = 100_000;
 /** All accounts together: the events are built in memory (about 80 MB) and their ids saved in the run file. */
 export const MAX_TOTAL_PIXELS = 200_000;
@@ -31,6 +34,8 @@ export interface PublishSettings {
   y: number;
   /** Distance between two accounts' zones, in pixels (64: one tile each). */
   spread: number;
+  /** Default pixel-draw. */
+  topic?: LoadTopic;
 }
 
 export function validatePublishSettings(settings: PublishSettings): void {
@@ -42,6 +47,7 @@ export function validatePublishSettings(settings: PublishSettings): void {
   if (!bounded(settings.rate, 1, MAX_RATE)) throw new Error(`--rate must be between 1 and ${MAX_RATE}.`);
   if (!bounded(settings.spread, ROW, 100_000)) throw new Error(`--spread must be between ${ROW} and 100000.`);
   if (!Number.isSafeInteger(settings.x) || !Number.isSafeInteger(settings.y)) throw new Error('--x and --y must be integers.');
+  if (settings.topic !== undefined && !LOAD_TOPICS.includes(settings.topic)) throw new Error(`--topic must be one of ${LOAD_TOPICS.join(', ')}.`);
 }
 
 export const loadUid = (account: number) => `${LOAD_UID_PREFIX}${pad(account)}`;
@@ -72,9 +78,10 @@ export const newTraceparent = () => `00-${randomBytes(16).toString('hex')}-${ran
 
 export type PublishOne = (event: WebDrawEvent, attributes: Record<string, string>) => Promise<unknown>;
 
-export function createLoadPublisher(project: string, client?: PubSub): PublishOne {
+export function createLoadPublisher(project: string, client?: PubSub, topicName: LoadTopic = LOAD_TOPIC): PublishOne {
   if (project !== LOAD_PROJECT) throw new Error(`--project must be ${LOAD_PROJECT}.`);
-  const topic = (client ?? new PubSub({ projectId: project })).topic(LOAD_TOPIC, {
+  if (!LOAD_TOPICS.includes(topicName)) throw new Error(`--topic must be one of ${LOAD_TOPICS.join(', ')}.`);
+  const topic = (client ?? new PubSub({ projectId: project })).topic(topicName, {
     batching: { maxMessages: 100, maxMilliseconds: 10 },
   });
   return (event, attributes) => topic.publishMessage({ data: Buffer.from(JSON.stringify(event)), attributes });

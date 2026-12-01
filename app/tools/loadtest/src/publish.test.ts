@@ -90,6 +90,9 @@ describe('multi-account load', () => {
     const [event] = accountStrokes(settings, 0)[0].events;
     await publish(event, { correlation_id: event.correlation_id, traceparent: 'tp' });
     expect(topic).toHaveBeenCalledWith('pixel-draw', expect.anything());
+    createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-draw-web');
+    expect(topic).toHaveBeenLastCalledWith('pixel-draw-web', expect.anything());
+    expect(() => createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-processed' as never)).toThrow('--topic');
     expect(publishMessage).toHaveBeenCalledWith({ data: Buffer.from(JSON.stringify(event)), attributes: { correlation_id: event.correlation_id, traceparent: 'tp' } });
   });
 });
