@@ -3,7 +3,7 @@ import { GATEWAY_USERINFO_HEADER, gatewayIdentity } from '@pixelwar/shared/gatew
 import { createLogger } from '@pixelwar/shared/observability/logger';
 import { createFunctionTelemetry, type FunctionTelemetry } from '@pixelwar/shared/observability/function';
 import { InvalidDrawRequest, MAX_BODY_BYTES, parseDrawBody, webDrawEvents } from './request';
-import { createDrawPublisher, type PublishDraw } from './publisher';
+import { createDrawPublisher, shardCount, type PublishDraw } from './publisher';
 import { createQuotaClient, type ReserveQuota } from './quota';
 
 const ROUTE = '/api/pixels';
@@ -112,6 +112,7 @@ export function createWebProxyHandler(options: Options): HttpFunction {
 export const handleWebProxy = createWebProxyHandler({
   frontendOrigin: process.env.FRONTEND_ORIGIN,
   publish: process.env.GOOGLE_CLOUD_PROJECT && process.env.PIXEL_DRAW_TOPIC
-    ? createDrawPublisher(process.env.GOOGLE_CLOUD_PROJECT, process.env.PIXEL_DRAW_TOPIC) : undefined,
+    ? createDrawPublisher(process.env.GOOGLE_CLOUD_PROJECT, process.env.PIXEL_DRAW_TOPIC, undefined, shardCount(process.env.DRAW_SHARDS))
+    : undefined,
   reserve: process.env.QUOTA_RESERVER_URL?.startsWith('https://') ? createQuotaClient(process.env.QUOTA_RESERVER_URL) : undefined,
 });

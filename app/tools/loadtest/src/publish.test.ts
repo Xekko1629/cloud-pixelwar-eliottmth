@@ -1,6 +1,7 @@
 import type { PubSub } from '@google-cloud/pubsub';
 import { describe, expect, it, vi } from 'vitest';
-import { tileId } from '@pixelwar/shared/grid';
+import { drawShardOf, tileId } from '@pixelwar/shared/grid';
+import { webDrawEvents } from '../../../functions/web-proxy/src/request';
 import { parseDrawPush } from '../../../functions/draw-worker/src/message';
 import {
   LOAD_PROJECT, accountStrokes, createLoadPublisher, interleave, loadUid, newTraceparent, publishAccounts,
@@ -93,6 +94,12 @@ describe('multi-account load', () => {
     createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-draw-web');
     expect(topic).toHaveBeenLastCalledWith('pixel-draw-web', expect.anything());
     expect(() => createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-processed' as never)).toThrow('--topic');
+    // pixel-draw-web: the shard of the pixel region, as the web-proxy computes it.
+    const sharded = createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-draw-web', 4);
+    const far = webDrawEvents([{ x: 5000, y: 7000, color: 2 }], { uid: '900000000000000001', name: 'load' }, 0).events[0];
+    await sharded(far, { correlation_id: far.correlation_id, traceparent: 't' });
+    const calls = publishMessage.mock.calls as unknown as [{ attributes: Record<string, string> }][];
+    expect(calls.at(-1)![0].attributes).toEqual({ correlation_id: far.correlation_id, traceparent: 't', shard: String(drawShardOf(5000, 7000, 4)) });
     expect(publishMessage).toHaveBeenCalledWith({ data: Buffer.from(JSON.stringify(event)), attributes: { correlation_id: event.correlation_id, traceparent: 'tp' } });
   });
 });

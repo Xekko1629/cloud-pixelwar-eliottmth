@@ -259,7 +259,7 @@
     },
     {
       "id": "draw_shard",
-      "label": "draw-shard",
+      "label": "draw-shard-0..N-1",
       "view": "application",
       "group": "Workers · étape 1 (ingress interne)",
       "status": "deployed",
@@ -745,9 +745,16 @@
       "status": "deployed"
     },
     {
+      "from": "web_proxy",
+      "to": "t_pixel_draw_web",
+      "label": "publish × N + attribut shard (dev)",
+      "kind": "event",
+      "status": "deployed"
+    },
+    {
       "from": "t_pixel_draw_web",
       "to": "draw_shard",
-      "label": "push OIDC",
+      "label": "push OIDC, filtre par shard",
       "kind": "event",
       "status": "deployed"
     },

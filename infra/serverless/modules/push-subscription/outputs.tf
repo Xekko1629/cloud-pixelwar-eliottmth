@@ -22,3 +22,8 @@ output "max_delivery_attempts" {
   description = "Delivery attempts before the DLQ"
   value       = google_pubsub_subscription.main.dead_letter_policy[0].max_delivery_attempts
 }
+
+output "filter" {
+  description = "Attribute filter of the subscription; null when it receives every message"
+  value       = google_pubsub_subscription.main.filter
+}

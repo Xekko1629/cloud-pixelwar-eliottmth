@@ -162,6 +162,17 @@ variable "enable_draw_shards" {
   default     = false
 }
 
+variable "draw_shard_count" {
+  description = "draw-shards experiment: number of shards N (one service and one filtered subscription each); changing it moves regions between shards and recreates subscriptions"
+  type        = number
+  default     = 4
+
+  validation {
+    condition     = var.draw_shard_count >= 1 && var.draw_shard_count <= 8 && floor(var.draw_shard_count) == var.draw_shard_count
+    error_message = "draw_shard_count must be an integer from 1 to 8 (plan of 01/12/2026)."
+  }
+}
+
 variable "draw_worker_max_instances" {
   description = "Instance ceiling of draw-worker: about 10 pixels per second each (dev, 27/11); cost is per pixel, the ceiling bounds the worst hour"
   type        = number
