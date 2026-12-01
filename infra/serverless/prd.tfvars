@@ -1,5 +1,6 @@
-project_id  = "cloud-pixelwar-prod"
-environment = "prd"
+project_id   = "cloud-pixelwar-prod"
+environment  = "prd"
+state_bucket = "cloud-pixelwar-eliottmth-prod-tfstate"
 
 # Same application as dev (Discord, web, realtime, far view). Prerequisites, outside
 # Terraform: docs/deployment.md, "Ouvrir l'application en prd". Secret versions are "1" by default: each secret of the

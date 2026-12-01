@@ -388,11 +388,12 @@ Chaque abonnement pousse vers l'URL `run.app` de son worker, avec un service acc
 
 | Alerte | Seuil | Origine |
 |---|---|---|
-| DLQ non vide | Plus de 0 message, par abonnement : **en place** (`infra/serverless/alerts.tf`), un incident par abonnement `*-dlq-inspect` | SRV-05 ; ADR-0002 ; OBS-02 |
-| Âge du plus vieux message non acquitté (abonnement source) | Plus de 60 s, par abonnement source : **en place** (`infra/serverless/alerts.tf`), les `*-dlq-inspect` exclus | SRV-05 ; #35 |
-| Taux d'erreur des workers du pipeline de dessin | Plus de 5 % | DRAW-05 |
+| Nouveaux messages en DLQ | Plus de 0 en 5 minutes, par abonnement | SRV-05 ; ADR-0002 ; OBS-04 |
+| Âge du plus vieux message non acquitté (abonnement source) | Plus de 60 s, par abonnement source, les `*-dlq-inspect` exclus | SRV-05 ; #35 |
+| Taux d'erreur 5xx, par service Cloud Run | Plus de 5 %, avec plus de 20 requêtes en 5 minutes | DRAW-05 |
+| Latence p95 de `discord-proxy` | Plus de 2 s, avec plus de 10 requêtes en 10 minutes | BOT-09 |
 
-Les deux alertes notifient les canaux de `alert_notification_channels` (variable du stack serverless, au format `projects/<projet>/notificationChannels/<id>`). Tant que le canal d'OBS-01 n'existe pas, la liste est vide : l'incident n'apparaît que dans la console Cloud Monitoring. L'incident « DLQ non vide » reste ouvert tant que les messages sont dans l'abonnement d'inspection (7 jours) : le traiter, c'est les rejouer ou les acquitter. L'incident « âge » se ferme seul dès que le plus vieux message repasse sous 60 s. Au débit mesuré le 28/11 (≈ 129 px/s pour un compte), un trait de 500 pixels est traité en quelques secondes ; le test de charge multi-comptes du 29/11 à 2 000 px/s l'aurait déclenchée : `draw-worker` a atteint 394 s.
+Ces alertes (`infra/serverless/alerts.tf`) partent vers les canaux de `foundation` (OBS-01), en dev comme en prd. L'alerte de DLQ porte sur les **nouveaux** messages : « DLQ non vide » restait ouverte tant que l'abonnement d'inspection n'était pas vidé (7 jours) et cachait les pertes suivantes. La DLQ elle-même se regarde dans Grafana. L'incident « âge » se ferme seul dès que le plus vieux message repasse sous 60 s. Au débit mesuré le 28/11 (≈ 129 px/s pour un compte), un trait de 500 pixels est traité en quelques secondes ; le test de charge multi-comptes du 29/11 à 2 000 px/s l'aurait déclenchée : `draw-worker` a atteint 394 s.
 
 ## 8. Consommateurs : idempotence, ordre, messages invalides
 
@@ -422,7 +423,7 @@ Règle d'ordre LWW pour les tuiles : un événement rejoué ou en retard n'écra
 
 Un message invalide est un message dont l'enveloppe, le `payload` ou le base64 ne respectent pas les sections 1 et 3. Ce cas n'est pas traité par ADR-0002, qui ne couvre que les rejets métier et les erreurs techniques.
 
-Décision : le consommateur répond **400** (non-2xx). Le message est redélivré, puis part en DLQ ; l'alerte « DLQ non vide » (section 7.3) le rend visible. Un message invalide ne disparaît donc jamais sans trace, au prix de quelques tentatives inutiles. Le log ne contient que la raison (`invalid_envelope`, `invalid_data`, `invalid_event_schema`, `invalid_attributes`), jamais le corps. C'est le comportement de `discord-command-verify`.
+Décision : le consommateur répond **400** (non-2xx). Le message est redélivré, puis part en DLQ ; l'alerte « Nouveaux messages en DLQ » (section 7.3) le rend visible. Un message invalide ne disparaît donc jamais sans trace, au prix de quelques tentatives inutiles. Le log ne contient que la raison (`invalid_envelope`, `invalid_data`, `invalid_event_schema`, `invalid_attributes`), jamais le corps. C'est le comportement de `discord-command-verify`.
 
 Un rejet métier n'est jamais un message invalide : une coordonnée hors grille produit un `pixel-rejected` avec `out_of_bounds`.
 
