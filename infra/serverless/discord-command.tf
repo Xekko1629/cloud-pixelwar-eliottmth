@@ -87,7 +87,7 @@ locals {
 
 # The CI deployer manages service account policies (roles/iam.serviceAccountAdmin, infra/iam).
 resource "google_service_account_iam_member" "push_token_creator" {
-  for_each = merge(local.push_invokers, local.overview_push_invokers)
+  for_each = merge(local.push_invokers, local.overview_push_invokers, local.draw_shard_push_invokers)
 
   service_account_id = each.value
   role               = "roles/iam.serviceAccountTokenCreator"

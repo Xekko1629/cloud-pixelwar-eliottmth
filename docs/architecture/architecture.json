@@ -156,6 +156,16 @@
       ]
     },
     {
+      "id": "t_pixel_draw_web",
+      "label": "pixel-draw-web",
+      "view": "application",
+      "group": "Pub/Sub · entrée",
+      "status": "deployed",
+      "terraform": [
+        "serverless:module.pixel_draw_web"
+      ]
+    },
+    {
       "id": "t_pixel_result",
       "label": "pixel-processed / rejected",
       "view": "application",
@@ -245,6 +255,16 @@
       "status": "deployed",
       "terraform": [
         "serverless:module.draw_worker"
+      ]
+    },
+    {
+      "id": "draw_shard",
+      "label": "draw-shard",
+      "view": "application",
+      "group": "Workers · étape 1 (ingress interne)",
+      "status": "deployed",
+      "terraform": [
+        "serverless:module.draw_shard"
       ]
     },
     {
@@ -723,6 +743,20 @@
       "to": "draw_worker",
       "label": "push OIDC",
       "kind": "event",
+      "status": "deployed"
+    },
+    {
+      "from": "t_pixel_draw_web",
+      "to": "draw_shard",
+      "label": "push OIDC",
+      "kind": "event",
+      "status": "deployed"
+    },
+    {
+      "from": "draw_shard",
+      "to": "firestore",
+      "label": "WriteBatch conditionnel : tuiles + deltas",
+      "kind": "request",
       "status": "deployed"
     },
     {

@@ -90,6 +90,29 @@ describe('loadtest cli', () => {
     expect(lines.join('\n')).toContain('--project=cloud-pixelwar-dev');
     await expect(run(['publish', ...load, '--out', out], {}, () => {}, undefined, publish)).rejects.toThrow('--out must be a new file.');
   });
+  it('plans and publishes on pixel-draw-web for the draw-shards experiment, and refuses another topic', async () => {
+    const lines: string[] = [];
+    await run(['plan', ...load, '--topic', 'pixel-draw-web'], {}, (line) => lines.push(line));
+    expect(lines[1]).toBe('Area: x 0..66, y 0..0; topic pixel-draw-web of cloud-pixelwar-dev.');
+    const out = join(dir, 'shard.json'); const printed: string[] = [];
+    const publish = vi.fn(async () => record);
+    await run(['publish', ...load, '--topic', 'pixel-draw-web', '--out', out], {}, (line) => printed.push(line), undefined, publish);
+    expect(publish).toHaveBeenCalledWith(expect.objectContaining({ topic: 'pixel-draw-web' }), expect.anything());
+    expect(printed.join('\n')).toContain('service_name="draw-shard"');
+    const errors: string[] = [];
+    expect(await main(['plan', ...load, '--topic', 'pixel-processed'], {}, () => {}, (line) => errors.push(line))).toBe(1);
+    expect(errors).toEqual(['--topic must be one of pixel-draw, pixel-draw-web.']);
+  });
+  it('summarizes the draw-shard batches of a run', async () => {
+    const runFile = join(dir, 'shard-run.json'); const logs = join(dir, 'shard-logs.json'); const lines: string[] = [];
+    await writeFile(runFile, JSON.stringify(record)); await writeFile(logs, '[]');
+    await run(['shard-report', '--run', runFile, '--logs', logs], {}, (line) => lines.push(line));
+    expect(JSON.parse(lines[0])).toMatchObject({ batches: 0 });
+    await writeFile(logs, '{}');
+    await expect(run(['shard-report', '--run', runFile, '--logs', logs], {}, () => {})).rejects.toThrow('JSON array');
+    await writeFile(runFile, '{}');
+    await expect(run(['shard-report', '--run', runFile, '--logs', logs], {}, () => {})).rejects.toThrow('Not a loadtest run file.');
+  });
   it('never publishes to another project', async () => {
     const publish = vi.fn(); const errors: string[] = [];
     const args = ['publish', ...load.map((v) => (v === 'cloud-pixelwar-dev' ? 'cloud-pixelwar-prd' : v)), '--out', join(dir, 'x.json')];

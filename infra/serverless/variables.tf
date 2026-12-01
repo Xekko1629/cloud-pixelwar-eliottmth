@@ -156,6 +156,12 @@ variable "overview_schedule" {
   default     = "* * * * *"
 }
 
+variable "enable_draw_shards" {
+  description = "draw-shards experiment (plan of 01/12/2026): topic pixel-draw-web, one draw-shard service and its subscription; dev only, needs the /draw delivery"
+  type        = bool
+  default     = false
+}
+
 variable "draw_worker_max_instances" {
   description = "Instance ceiling of draw-worker: about 10 pixels per second each (dev, 27/11); cost is per pixel, the ceiling bounds the worst hour"
   type        = number
