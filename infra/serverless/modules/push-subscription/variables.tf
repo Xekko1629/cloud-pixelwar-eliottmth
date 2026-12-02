@@ -76,3 +76,25 @@ variable "filter" {
     error_message = "filter must be null or a single attributes.<name> = \"<value>\" equality."
   }
 }
+
+variable "minimum_backoff" {
+  description = "Shortest delay before a refused delivery is retried (Pub/Sub allows 0s to 600s)"
+  type        = string
+  default     = "10s"
+
+  validation {
+    condition     = can(regex("^[0-9]+s$", var.minimum_backoff)) && tonumber(trimsuffix(var.minimum_backoff, "s")) <= 600
+    error_message = "minimum_backoff must be a whole number of seconds between 0s and 600s."
+  }
+}
+
+variable "maximum_backoff" {
+  description = "Longest delay before a refused delivery is retried (Pub/Sub allows up to 600s)"
+  type        = string
+  default     = "60s"
+
+  validation {
+    condition     = can(regex("^[0-9]+s$", var.maximum_backoff)) && tonumber(trimsuffix(var.maximum_backoff, "s")) <= 600
+    error_message = "maximum_backoff must be a whole number of seconds up to 600s."
+  }
+}

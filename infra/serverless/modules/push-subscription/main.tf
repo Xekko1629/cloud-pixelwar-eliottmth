@@ -52,8 +52,8 @@ resource "google_pubsub_subscription" "main" {
     }
   }
   retry_policy {
-    minimum_backoff = "10s"
-    maximum_backoff = "60s"
+    minimum_backoff = var.minimum_backoff
+    maximum_backoff = var.maximum_backoff
   }
   dead_letter_policy {
     dead_letter_topic     = google_pubsub_topic.dlq.id

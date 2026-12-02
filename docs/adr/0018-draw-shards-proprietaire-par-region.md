@@ -130,6 +130,11 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
    (lots de 77 ms en médiane, ≤ 721 requêtes ouvertes).
    *Hypothèse* : la couche d'entrée de Cloud Run refuse quand une seule instance reçoit
    environ 1 000 requêtes par seconde. Un pixel = un message = une requête push.
+   *Atténuation retenue (02/12)* : test au pinceau de 20 000 px sur une région, ≈ 4 400
+   refus pour ≈ 12 500 livraisons acceptées, shard inactif 11, 25 puis 12 s en attendant
+   les relivraisons, un pixel attendu jusqu'à 81 s. Les abonnements des shards relivrent
+   donc après **1 à 10 s** au lieu de 10 à 60 s, avec 100 tentatives avant la DLQ. Les
+   refus restent ; seules les pauses raccourcissent. À remesurer après le deploy.
 2. **Une région = un shard = une instance.** Un dessin dense reste borné à ≈ 760 px/s,
    quel que soit N. Le hash ne garantit pas l'équilibre : deux régions actives peuvent
    tomber sur le même shard.
@@ -168,8 +173,8 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
   shard) : la réponse la plus probable à la limite n° 1 sans quitter le serverless, et
   moins de facturation Pub/Sub. Non retenu pour l'échéance : change le contrat de
   `pixel-draw-web`, ≈ 1 jour de travail. Piste suivante si la limite n° 1 est confirmée.
-- **Délai de relivraison plus court** (`minimum_backoff` 1 s) : raccourcit la traîne mais
-  ne supprime pas les refus.
+- **Regrouper les pixels par message** (B et C ci-dessus) : de toute façon contraire à la
+  consigne de l'encadrant du 20/11 (ADR-0014 : un pixel = un événement).
 - **Plusieurs instances par shard** : casse l'écrivain unique (cache faux, conflits).
 
 ## Conséquences

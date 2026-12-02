@@ -112,7 +112,8 @@ run "four_shards_fed_by_pixel_draw_web" {
       length(module.draw_shard) == 4 && length(module.draw_shard_subscription) == 4 &&
       alltrue([for index in ["0", "1", "2", "3"] : (
         module.draw_shard_subscription[index].path == "projects/pixelwar-test/subscriptions/draw-shard-${index}" &&
-        module.draw_shard_subscription[index].max_delivery_attempts == 20 &&
+        module.draw_shard_subscription[index].max_delivery_attempts == 100 &&
+        module.draw_shard_subscription[index].retry_backoff == { minimum = "1s", maximum = "10s" } &&
         module.draw_shard_subscription[index].filter == "attributes.shard = \"${index}\"" &&
         contains(keys(google_service_account_iam_member.push_token_creator), "draw_shard_${index}")
       )])
