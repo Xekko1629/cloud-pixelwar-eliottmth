@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { FieldPath, Timestamp, type Firestore } from '@google-cloud/firestore';
 import { describe, expect, it } from 'vitest';
 import { decodeDelta, regionId, tileId, type DrawPixel } from '../grid';
 import { MAX_DRAW_AGE_MS, type DrawCommand } from './command';
-import { createShardWriter, drawShardOf, type ShardBatchEvent, type ShardOptions } from './shard';
+import { MAX_BATCH_CORRELATION_IDS, createShardWriter, drawShardOf, type ShardBatchEvent, type ShardOptions } from './shard';
 
 const now = Date.parse('2026-12-01T10:00:30.000Z');
 let sequence = 0;
@@ -163,6 +164,24 @@ describe('createShardWriter batches', () => {
     expect(store.events).toHaveLength(1);
     expect(store.events[0]).toMatchObject({ pixels: 3, tiles: 1, packets: 1, deltas: 1 });
     expect(store.events[0].age_ms).toEqual({ p50: 1000, p95: 1000, max: 1000 });
+  });
+
+  it('lists the distinct correlation ids of a batch, up to 100, so that a stroke is traced to its write', async () => {
+    const store = setup({}, { window_ms: 60_000, max_pending: 103 });
+    const stroke = randomUUID();
+    const others = Array.from({ length: 101 }, () => randomUUID());
+    await Promise.all([
+      store.shard.submit(pixel({ x: 0, y: 0, color: 1 }), { correlation_id: stroke }),
+      store.shard.submit(pixel({ x: 1, y: 0, color: 1 }), { correlation_id: stroke }),
+      ...others.map((id, x) => store.shard.submit(pixel({ x: x + 2, y: 0, color: 1 }), { correlation_id: id })),
+    ]);
+    expect(store.events).toHaveLength(1);
+    expect(store.events[0].correlation_ids).toHaveLength(MAX_BATCH_CORRELATION_IDS);
+    expect(store.events[0].correlation_ids.slice(0, 2)).toEqual([stroke, others[0]]);
+    expect(store.events[0].correlation_ids_omitted).toBe(2);
+    const plain = setup();
+    await plain.shard.submit(pixel({ x: 0, y: 0, color: 1 }));
+    expect(plain.events[0]).toMatchObject({ correlation_ids: [], correlation_ids_omitted: 0 });
   });
 
   it('keeps the most recent event of a pixel, in event order, and ignores replays', async () => {

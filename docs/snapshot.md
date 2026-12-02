@@ -5,7 +5,7 @@
 Celle imposée par le sujet (§5.4) :
 
 ```text
-/snapshot → discord-proxy → discord-command → command-worker (admins seulement)
+/snapshot → discord-proxy → discord-command → command-worker (tout le monde)
   → snapshot-requested → snapshot-worker → PNG dans le bucket privé snapshots
   → OBJECT_FINALIZE → snapshot-ready → snapshot-notifier → URL signée dans la réponse Discord
 ```
@@ -16,7 +16,9 @@ notifier avec le lien.
 
 ## `snapshot-worker`
 
-- Rend la zone peinte comme `/get` (DATA-05b, `app/shared/src/render/canvas.ts`), avec
+- Rend la zone peinte comme `/get`, depuis les tuiles ou, pour une grande zone, depuis la
+  vue éloignée (bucket `overview`, `storage.objectViewer` sur ce seul bucket ; voir
+  [deploy-get-path.md](deploy-get-path.md)) (DATA-05b, `app/shared/src/render/canvas.ts`), avec
   `SNAPSHOT_RENDER_OPTIONS` : jusqu'à 4096 px de côté, sans limite d'envoi Discord.
 - Écrit **d'abord** la fiche `requests/<event_id>.json`, **puis** l'image
   `snapshots/<date de l'interaction>_<event_id>.png` (ISO-8601, `:` et `.` remplacés
@@ -71,10 +73,15 @@ Aucun log ne contient le token ni l'URL signée.
 
 ## Qui peut utiliser `/snapshot`
 
-Les admins seulement, pour l'instant : allow-list vérifiée par le `command-worker`, et
-`default_member_permissions: "0"` à l'enregistrement. Le sujet (§3.2) ne le restreint pas,
-C07 le réserve aux admins : **question posée à l'encadrant**. L'ouvrir à tous se fait dans
-`app/functions/command-worker/src/route.ts`.
+Tout le monde, depuis le 02/12/2026 : le sujet (§3.2) ne la restreint pas, contrairement à
+`/admin`. C07 la réservait aux admins ; faute de réponse de l'encadrant, l'équipe retient
+la lecture du sujet, qui est la référence de l'évaluation. `default_member_permissions: null`
+à l'enregistrement, aucune vérification d'allow-list dans le `command-worker`
+(`app/functions/command-worker/src/route.ts`).
+
+Le coût reste borné sans quota dédié : 2 instances de `snapshot-worker` au plus, un rendu à
+la fois chacune, et des demandes en attente dans l'abonnement. Les images expirent avec la
+règle de cycle de vie du bucket (`snapshot_retention_days`).
 
 ## Profil
 

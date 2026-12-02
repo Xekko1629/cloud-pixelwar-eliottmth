@@ -120,7 +120,7 @@
       "id": 2,
       "type": "timeseries",
       "title": "Erreurs par seconde",
-      "description": "5xx : réponses en erreur de toutes les fonctions. Refus : livraisons Pub/Sub refusées à draw-worker, dont les 429 « no available instance », que Cloud Run ne compte pas dans ses requêtes.",
+      "description": "5xx : réponses en erreur de toutes les fonctions. Refus : livraisons Pub/Sub refusées aux draw-shards (et à l'ancien draw-worker), dont les 429 « no available instance », que Cloud Run ne compte pas dans ses requêtes.",
       "datasource": {
         "type": "stackdriver",
         "uid": "cloud-monitoring"
@@ -188,7 +188,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Refus draw-worker"
+                "value": "Refus draw-shards"
               }
             ]
           }
@@ -421,7 +421,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "File de draw-worker",
+      "title": "File des draw-shards",
       "description": "Messages en attente (gauche) et âge du plus ancien (droite).",
       "datasource": {
         "type": "stackdriver",
@@ -615,7 +615,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Instances draw-worker et nœuds runners",
+      "title": "Instances draw-shards et nœuds runners",
       "description": "Ce qui grandit pendant la démonstration : instances Cloud Run de l'application, nœuds GKE de la CI.",
       "datasource": {
         "type": "stackdriver",
@@ -683,7 +683,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Instances draw-worker"
+                "value": "Instances draw-shards"
               }
             ]
           },

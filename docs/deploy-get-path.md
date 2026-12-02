@@ -31,9 +31,16 @@ flowchart LR
   2, 4, 8… pixels de la grille (un pixel coloré l'emporte sur le blanc). L'image est
   encore divisée par deux tant qu'elle dépasse 9,5 Mio (limite d'upload Discord).
 - Rien de peint : « La toile est vide… », sans image.
-- Plus de 65 536 tuiles de 64 × 64 à lire (zone de plus de 16 384 px de côté à pleine
-  résolution) : « La zone peinte est trop grande… », sans image. La vue éloignée
-  (DATA-05c) lèvera cette limite ; en attendant, `/admin size` borne la zone rendue.
+- Lecture bornée, quelle que soit l'étendue de la grille infinie (ADR-0007) :
+  - zone de 4096 px de côté au plus (échelle 1 ou 2) : les tuiles des seules régions de
+    la zone, à jour au pixel près ;
+  - au-delà : les images de la vue éloignée (DATA-05c, bucket `overview`, échelles 4, 16
+    et 64), listées par niveau puis lues seulement dans la zone. Elles ont au plus une
+    minute de retard sur les tuiles. En dev le 02/12, la zone peinte de 172 672 × 58 258 px
+    tient en une cinquantaine d'images de niveau 3.
+  - Plus de 65 536 tuiles ou images à lire : « La zone peinte est trop grande… », sans
+    image. Sans vue éloignée (`enable_overview = false`), cela arrive dès qu'une zone
+    dépasse 16 384 px de côté.
 - Une nouvelle livraison du même message modifie la même réponse et remplace son
   image : jamais deux images pour un `/get`.
 

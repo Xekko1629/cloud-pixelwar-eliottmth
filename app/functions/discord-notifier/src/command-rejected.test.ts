@@ -15,7 +15,12 @@ const reason = (action: () => unknown) => {
 };
 
 describe('command-rejected notices (BOT-04 refusals)', () => {
-  it.each(['admin', 'snapshot'])('decodes a /%s refusal produced by the real router', (command) => {
+  it('no longer gets /snapshot refusals: the router opens /snapshot to everyone (subject §3.2)', () => {
+    expect(refused('snapshot').type).toBe('snapshot-requested');
+  });
+
+  // A /snapshot refusal routed before 02/12/2026 may still be queued: it is still decoded.
+  it.each(['admin'])('decodes a /%s refusal produced by the real router', (command) => {
     const event = refused(command);
     expect(event.type).toBe('command-rejected');
     const notice = parseNoticePush(eventPush(event, commandRejectedSubscription), subscriptions, testApplication);

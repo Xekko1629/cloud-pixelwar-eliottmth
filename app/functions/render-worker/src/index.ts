@@ -1,12 +1,14 @@
 import { Firestore } from '@google-cloud/firestore';
 import type { HttpFunction } from '@google-cloud/functions-framework';
+import { Storage } from '@google-cloud/storage';
 import {
   TOKEN_LIFETIME_MS, createOriginalResponseEditor, NotificationFailure, type EditOriginalResponse,
 } from '@pixelwar/shared/discord';
 import { createFunctionTelemetry, type FunctionTelemetry } from '@pixelwar/shared/observability/function';
+import { GET_RENDER_OPTIONS } from '@pixelwar/shared/render';
 import { IMAGE_FILENAME, renderResponse } from './content';
 import { InvalidRenderMessage, MAX_PUSH_BYTES, parseRenderPush, snowflake } from './message';
-import { StoredDataError, createFirestoreRenderStore, renderCanvas, type RenderResult } from './render';
+import { StoredDataError, createFirestoreRenderStore, createGcsOverviewImages, renderCanvas, type RenderResult } from './render';
 
 export type RenderCanvas = () => Promise<RenderResult>;
 
@@ -83,9 +85,12 @@ export function createRenderWorkerHandler(options: Options): HttpFunction {
 const project = process.env.GOOGLE_CLOUD_PROJECT;
 const db = project ? new Firestore({ projectId: project }) : undefined;
 const store = db ? createFirestoreRenderStore(db) : undefined;
+// Far-view pyramid (DATA-05c): areas larger than the tiles allow are rendered from it.
+const overviewBucket = process.env.OVERVIEW_BUCKET;
+const overview = project && overviewBucket ? createGcsOverviewImages(new Storage({ projectId: project }).bucket(overviewBucket)) : undefined;
 export const handleRenderWorker = createRenderWorkerHandler({
   applicationId: process.env.DISCORD_APPLICATION_ID,
   subscription: process.env.RENDER_REQUESTED_SUBSCRIPTION,
-  render: store ? () => renderCanvas(store) : undefined,
+  render: store ? () => renderCanvas(store, GET_RENDER_OPTIONS, overview) : undefined,
   edit: createOriginalResponseEditor(),
 });

@@ -1,0 +1,214 @@
+# Cahier de test avant soutenance
+
+Cahier rédigé le 02/12/2026, à partir du sujet (§2 à §5), des tickets ouverts du GitHub
+Project et des checklists `deploy-*.md`. Il couvre la recette de la bascule draw-shards
+(ADR-0018) en dev, puis la répétition en prd.
+
+## Règles
+
+- **Environnement** : tous les tests d'écriture se font en **dev** (`cloud-pixelwar-dev`). En
+  prd (`cloud-pixelwar-prod`), uniquement des tests sans écriture, sauf la démo répétée et
+  validée par l'équipe.
+- **Cocher** une ligne seulement après l'avoir **réellement exécutée**, avec la date, l'heure
+  et l'initiale de la personne. Ajouter une preuve : capture, lien Logs Explorer ou id de run.
+- **Échec** : noter ce qui a été observé, puis ouvrir ou compléter le ticket cité.
+- **Aucun secret** dans le cahier, les captures ou les tickets : pas de token de session, de
+  token Discord, d'URL signée complète ni d'id Discord en clair.
+- **Notation des personnes** : A = Xekko1629, B = BenjaminMelinette, C = IncognitoDevelopper.
+
+## 1. Écarts connus, à trancher avant la soutenance
+
+| # | Écart | Constat (02/12) | Exigence | Proposition |
+| --- | --- | --- | --- | --- |
+| E1 | `/snapshot` et `/get` répondaient « zone peinte trop grande » | En dev, la zone peinte va de x = −26 220 à 146 451 et de y = −6 858 à 51 399 (`config/global.bounds`). Le rendu ne lisait que les tuiles 64 × 64 (65 536 au plus, soit 16 384 px de côté) et comptait toutes celles de la version. | Sujet §3.2 : `/get` rend l'état courant, `/snapshot` une image horodatée de la grille ; §3.3 : grille infinie. | **Corrigé sur `fix/rendu-grille-tracabilite`** : tuiles des seules régions de la zone ; au-delà de 4096 px, images de la vue éloignée (bucket `overview`, `storage.objectViewer`). À retester (D10, D11) après le deploy de cette branche. |
+| E2 | Un pixel **web** ne se suivait plus jusqu'à l'écriture par son `correlation_id` | Depuis ADR-0018, le shard journalisait un lot (`draw.shard.batch`) sans `correlation_id`. | Sujet §4 : « A single request must be traceable end to end using a correlation ID ». OBS-03 (#75). | **Corrigé sur `fix/rendu-grille-tracabilite`** : `correlation_ids` (100 au plus par lot) dans `draw.shard.batch`, `correlation_id` dans `draw.shard.failed`. À retester (O2). |
+| E3 | `/snapshot` était réservé aux admins | Pas de réponse de l'encadrant (BOT-07a #54). | Sujet §3.2 : aucune restriction. | **Ouvert à tous sur `fix/rendu-grille-tracabilite`** (02/12). Réenregistrer les commandes (`npm run discord:commands -- --snapshot --apply …`) en dev, puis en prd. |
+| E4 | Cloud Trace pas forcément initialisé | OBS-07 (#129) ouvert. | Sujet §4 : traces. | Faire T-OBS-5 en dev pour le savoir. |
+| E5 | Titres Grafana « draw-worker » | Les requêtes lisaient déjà `draw-shard-*`. | Clarté de la démo. | **Corrigé sur `fix/rendu-grille-tracabilite`** (titres « draw-shards »). |
+
+## 2. Prérequis
+
+| # | Prérequis | Qui | Fait |
+| --- | --- | --- | --- |
+| P1 | Run `Deploy` dev vert sur le commit testé (id du run noté) | B | |
+| P2 | URL de la gateway et du frontend : sorties Terraform `gateway` et `serverless` | B | |
+| P3 | Serveur Discord de test ; un compte admin (dans `admin-allowlist`) et un compte **non admin** | B | |
+| P4 | Deux navigateurs connectés au site avec deux comptes Discord différents | C | |
+| P5 | Accès Grafana par IAP pour les trois membres (`grafana_viewers`) | A | |
+| P6 | Rôle de lecture Logging/Monitoring/Trace en dev et prd pour les trois membres | A | |
+| P7 | Files des abonnements `draw-shard-*` vides avant les tests de charge | B | |
+
+## 3. Bot Discord (sujet §3.2 ; BOT-05 à BOT-09)
+
+Chaîne attendue pour chaque commande : gateway → `discord-proxy` → `discord-command` →
+`command-worker` → worker, puis réponse différée modifiée.
+
+| # | Test | Résultat attendu | Où vérifier | Ticket | Exécute | Fait (date, qui) |
+| --- | --- | --- | --- | --- | --- | --- |
+| D1 | Requête mal signée sur `/discord/interactions` | `401`, avant tout traitement | `curl` sur la gateway ; log `discord-proxy` | TEST-02 #81 | C | |
+| D2 | URL d'interactions enregistrée dans le portail Discord (PING) | Discord accepte l'URL | Portail développeur | BOT-03 | B | |
+| D3 | `/draw x:10 y:10 color:5` | « en cours », puis « Pixels appliqués : 1 » en quelques secondes | Discord ; site (pixel visible en direct) | BOT-05 | C | |
+| D4 | `/draw` avec une couleur hexadécimale ou une valeur de palette invalide | Refus explicite, rien d'écrit | Discord | BOT-05 | C | |
+| D5 | 21 `/draw` dans la minute (limite par défaut 20) | Le 21e : « Quota dépassé » ; aucun message vers un shard | Discord ; log `command-worker` | DATA-03 | A | |
+| D6 | `/admin ratelimit user:@compte limit:2`, puis 3 `/draw` | Le 3e refusé ; remettre ensuite `limit:20` | Discord ; `ratelimit_overrides/<id>` | BOT-08 | A | |
+| D7 | `/admin pause`, puis `/draw` **et** un dessin web | Les deux refusés (`paused`) ; `/admin resume` les rétablit | Discord ; site | BOT-08 | C | |
+| D8 | `/admin size width:20000 height:20000`, puis `/draw x:30000 y:0 color:1`, puis `/admin size` sans option | Refus « hors de la grille » ; la grille redevient infinie | Discord | BOT-08 | A | |
+| D9 | `/admin pause` lancé par le compte non admin | Refus visible par lui seul ; `config/global` inchangé | Discord ; Firestore | BOT-08 | A | |
+| D10 | `/get` | PNG de toute la zone peinte, même très étendue (E1), **en moins de 30 s** : écart entre `discord.proxy.published` et `render.image` (requête R1), à noter | Discord | BOT-06 | C | |
+| D11 | `/snapshot` | Lien d'URL signée ; l'image de toute la zone peinte s'ouvre (E1), **en moins de 30 s** : écart entre `discord.proxy.published` et `snapshot_notifier.posted` (R1), à noter | Discord | BOT-07a/b #54 #55 | C | |
+| D12 | URL publique de l'objet du snapshot (`https://storage.googleapis.com/<bucket>/<objet>`), sans signature | Erreur d'accès (`403`) | Navigateur privé | BOT-07b #55 | A | |
+| D11b | `/snapshot` lancé par le compte **non admin** | Lien d'URL signée, comme pour un admin (E3) | Discord | BOT-07a #54 | C | |
+| D13 | Nom de l'objet | `snapshots/<date ISO>_<event_id>.png` ; aucun token dans les métadonnées (`x-goog-meta-*`) | Console GCS | BOT-07a #54 | B | |
+| D14 | `/admin clear` (en fin de série, dev seulement) | « Grille effacée : version N+1 » ; la toile se vide en direct sur le site | Discord ; site | BOT-08 | B | |
+| D15 | DLQ `command-worker`, `discord-notifier-*`, `render-worker`, `snapshot-*`, `admin-worker`, `draw-shard-*` | Vides | Console Pub/Sub ; panneau DLQ de Grafana | SRV-05 #35 | B | |
+
+## 4. Site web (sujet §3.4 ; WEB-0x, DRAW-0x)
+
+| # | Test | Résultat attendu | Où vérifier | Ticket | Exécute | Fait |
+| --- | --- | --- | --- | --- | --- | --- |
+| W1 | Connexion Discord OAuth2 | Scope `identify` seul ; aucun token Discord stocké côté serveur | Écran d'autorisation ; `auth-proxy` | WEB-02a/b | A | |
+| W2 | `POST /api/pixels` sans session | `401` de la gateway | `curl` | SRV-04c | A | |
+| W3 | Appel direct de l'URL `run.app` d'un proxy | `403` (proxy) ou `404` (worker en ingress interne) | `curl` | TEST-02 #81 | A | |
+| W4 | Navigateur 1 dessine, navigateur 2 regarde la même zone | Le pixel apparaît dans le navigateur 2 sans recharger | Les deux écrans | DRAW-03a, DRAW-06 | B | |
+| W5 | Onglet Réseau des outils de développement pendant 1 minute sans action | Aucune requête périodique : seulement le flux Firestore `Listen` | DevTools | Sujet §3.4 (pas de polling) | B | |
+| W6 | Couper le réseau 30 s, puis le rétablir | La toile rattrape les pixels manqués | Écran | DRAW-03b | B | |
+| W7 | Clic sur un pixel | Auteur (pseudo, jamais l'id Discord) et date | Panneau d'inspection | WEB-04 | B | |
+| W8 | Pinceau de taille 1, puis 5, puis la taille maximale | Plusieurs pixels par trait ; un trait trop long est accepté en partie (quota) | Écran ; réponse `202` | WEB-05 | A | |
+| W9 | Quota restant affiché, puis mis à jour après un trait | Le compteur baisse, puis remonte avec la minute | Écran | DRAW-04 | A | |
+| W10 | Pan et zoom jusqu'à x = 100 000 ; vue éloignée | Fluide ; la vue éloignée montre les zones peintes lointaines | Écran ; Performance dans DevTools | WEB-03a-d, WEB-06 #72 | C | |
+| W11 | Mesure WEB-06 : FPS au pan/zoom, mémoire, temps de chargement initial, volume reçu par seconde | Valeurs notées avec la date | DevTools | WEB-06 #72 | C | |
+| W12 | Deux comptes dessinent le même pixel à la même seconde | Une seule couleur finale, la même partout (le plus récent gagne) | Deux écrans ; `tile_metadata` | Sujet §3.3 | B | |
+
+## 5. Draw-shards (recette de la PR B, ADR-0018)
+
+| # | Test | Résultat attendu | Où vérifier | Exécute | Fait |
+| --- | --- | --- | --- | --- | --- |
+| S1 | Ressources dev après le deploy | 8 services `draw-shard-0..7` ACTIVE ; plus de `draw-worker` ni de topic `pixel-draw` | Console Cloud Run et Pub/Sub | B | |
+| S2 | Logs des shards pendant D3 et W8 | `draw.shard.batch` avec `applied > 0` ; aucun `draw.shard.failed` ni `draw.shard.misrouted` | Logs Explorer (requête R3) | B | |
+| S3 | Alerte « Livraisons push refusées vers un draw-shard » | Présente dans Cloud Monitoring, sans incident hors charge | Monitoring > Alerting | A | |
+| S4 | Charge `loadtest publish --shards 8`, puis `shard-report` | Débit et latence notés dans `docs/draw-throughput.md` ; files vidées ; DLQ vides | Grafana ; rapport | A, avec B | |
+| S5 | Même mesure en prd après la release (16 shards), **seulement si validée par l'équipe** | Idem | Idem | A, avec B | |
+
+## 6. Données, architecture et sécurité (sujet §3.1, §3.3, §5.3)
+
+| # | Test | Résultat attendu | Où vérifier | Ticket | Exécute | Fait |
+| --- | --- | --- | --- | --- | --- | --- |
+| A1 | `scripts/check-no-public.sh cloud-pixelwar-dev`, puis `cloud-pixelwar-prod` | Seule exception : le service `frontend` | Sortie du script ; job `no-public` | SEC-01 #83 | C | |
+| A2 | Aucune fonction sur le compte de service compute par défaut ; aucun compte applicatif `editor` ou `owner` | Un compte de service par fonction | IAM de la console ; `docs/iam.md` | SEC-01 #83 | C | |
+| A3 | Secrets dans Secret Manager ; `git log -p` sans secret | Aucun secret dans le dépôt | Secret Manager ; recherche dans le dépôt | SRV-03 #31 | C | |
+| A4 | Workload Identity : un job hors de l'environment `prd` n'obtient pas le compte prd | Échec d'authentification | Run de test | SEC-03 #85 | A | |
+| A5 | Buckets `snapshots` et `overview` : `public_access_prevention` actif | `enforced` | Console GCS | SEC-01 #83 | C | |
+| A6 | HTTPS partout (gateway, frontend, URL signée) | Aucun `http://` | Navigateur | Sujet §3.1 | C | |
+| A7 | Règles Firestore : écrire `deltas` depuis le navigateur | Refusé ; lecture seule de `deltas` et de `config/global` | Console du navigateur | SEC-01 #83 | B | |
+| A8 | Diagramme comparé au déployé (8/16 shards, plus de `draw-worker`) | `diagram.py --check` vert ; PNG régénérés | `docs/architecture/` | DOC-02 #87 | C | |
+
+## 7. Observabilité (sujet §4 ; OBS-0x, DRAW-05, BOT-09)
+
+### 7.1 Requêtes Logs Explorer
+
+Projet dev, ressource `cloud_run_revision`. Les remplacer par leurs requêtes enregistrées
+une fois celles-ci créées (OBS-03).
+
+```text
+# R1 : une requête Discord ou web de bout en bout, jusqu'au lot du shard qui l'a écrite
+jsonPayload.correlation_id="<correlation_id>" OR jsonPayload.correlation_ids:"<correlation_id>"
+
+# R2 : le correlation_id d'un /draw (à lire dans le premier log)
+resource.labels.service_name="discord-proxy" jsonPayload.event_type="discord.proxy.published"
+
+# R3 : les lots des shards et leurs erreurs
+resource.labels.service_name=~"^draw-shard-" jsonPayload.event_type=~"^draw.shard"
+
+# R4 : erreurs de toutes les fonctions
+severity>=ERROR
+```
+
+Un pixel web : la réponse `202` de `POST /api/pixels` donne le `correlation_id`. R1 montre
+alors `web-proxy`, `quota-reserver` et le `draw.shard.batch` de chaque shard qui a écrit un
+pixel du trait (après E2 ; avant, le shard n'apparaissait pas). Un `/draw` : R1 montre
+`discord-proxy`, `command-worker`, `quota-reserver`, `draw-shard-<i>` et `discord-notifier`.
+
+### 7.2 Tests
+
+| # | Test | Résultat attendu | Où vérifier | Ticket | Exécute | Fait |
+| --- | --- | --- | --- | --- | --- | --- |
+| O1 | Suivre un `/draw` avec R2 puis R1 | Les 5 services avec le même `correlation_id` ; aucun token dans les logs | Logs Explorer | BOT-09 #57, OBS-03 #75 | **A, B et C** | |
+| O2 | Suivre un trait web avec R1 | `web-proxy`, `quota-reserver`, puis les lots `draw-shard-<i>` qui ont écrit le trait | Logs Explorer | OBS-03 #75 | **A, B et C** | |
+| O3 | Depuis un log de O1, « Afficher la trace » | Trace reliée dans Cloud Trace, avec des spans proxy, puis worker | Cloud Trace | OBS-03, OBS-07 #129 | **A, B et C** | |
+| O4 | Grafana, variable « dev » : lire les 8 panneaux pendant S4 | Requêtes, erreurs, attente d'un pixel, pixels par seconde, file, DLQ, instances et nœuds, runners : tous non vides | Grafana | OBS-06 #79, OBS-02 #74 | **A, B et C** | |
+| O5 | `gcloud logging write pixelwar-alert-test "test" --severity=WARNING --project=cloud-pixelwar-dev` | E-mail reçu en moins de 5 minutes | Boîtes mail de l'équipe | OBS-04 #76 | A | |
+| O6 | Déclencher l'alerte DLQ (message invalide publié en dev sur un topic de test) | Incident et e-mail ; runbook lisible dans l'alerte | Monitoring > Incidents | OBS-04 #76 | A | |
+| O7 | Métriques du cluster et des runners : CPU, RAM, nœuds, pods, jobs ARC | Panneau « nœuds » et « runners » non vides | Grafana | FND-08 #23 | A | |
+| O8 | Métriques log-based du bot : commandes par type, signatures rejetées, refus d'autorisation | Présentes dans Metrics Explorer | Cloud Monitoring | BOT-09 #57 | A | |
+
+## 8. Scaling (sujet §4, §5.2 et §5.3 ; OBS-05a/b, FND-09)
+
+| # | Test | Résultat attendu | Où vérifier | Exécute | Fait |
+| --- | --- | --- | --- | --- | --- |
+| C1 | Charge applicative (S4) observée dans Grafana | Les instances montent ; la file absorbe puis se vide ; erreurs et latence restent saines | Grafana, avec captures | A | |
+| C2 | Pinceau en grand sur le site, avec un quota relevé par `/admin ratelimit` | Pixels par seconde visibles dans Grafana | Grafana | B | |
+| C3 | Charge sur les runners (plusieurs jobs CI) | Un nœud est ajouté, puis retiré | Grafana « nœuds » ; GKE | A | |
+| C4 | Répétition complète du scénario OBS-05b, captures gardées en secours | Scénario chronométré | `docs/` ou ticket #78 | A | |
+
+## 9. CI/CD et GitFlow (sujet §2.2, §5.3)
+
+| # | Test | Résultat attendu | Où vérifier | Ticket | Exécute | Fait |
+| --- | --- | --- | --- | --- | --- | --- |
+| G1 | PR : `fmt`, `validate`, `tflint`, tests et plans **dev et prd** | Tous verts ; plans lisibles dans le run | GitHub Actions | CI-02 | C | |
+| G2 | Commits signés sur `prod` | Badge « Verified » partout | GitHub | BOOT-02 | C | |
+| G3 | Tag `v*` : apply dev, puis prd par l'environment `prd` | Jobs dev puis prd verts | GitHub Actions | CI-03 | B | |
+| G4 | Jobs sur runners auto-hébergés, et bascule vers les runners GitHub (`runner`) | Label du runner visible dans le job | GitHub Actions | FND-07 | A | |
+| G5 | Workflow `Destroy` manuel présent pour dev et prd (exécution réelle seulement si décidée) | Formulaire avec choix de l'environnement | GitHub Actions | CI-04, FND-10 #25 | A | |
+| G6 | Rollback démontré en dev (SRV-10) | Aller-retour entre deux tags consigné | GitHub Actions ; console | SRV-10 #124 | A | |
+
+## 10. Ce que chaque membre doit savoir faire seul
+
+Le sujet (§5) exige que **chaque membre** explique tout le système. Chacun exécute
+donc au moins une fois, sur sa propre machine et en partage d'écran :
+
+1. **Suivre une requête** : O1, O2, O3 (retrouver un `correlation_id`, lire les logs de
+   chaque service, ouvrir la trace).
+2. **Lire Grafana** : O4. Savoir dire pour chaque panneau ce qu'il mesure et ce qu'on
+   attend sous charge (instances qui montent, file qui se vide, DLQ à 0).
+3. **Lire une alerte** : ouvrir une politique, lire son runbook, retrouver l'incident de O5.
+4. **Expliquer le parcours d'un pixel** web et Discord, avec le diagramme : gateway, proxy,
+   réservation du quota, `pixel-draw-web`, shard propriétaire de la région, Firestore,
+   flux temps réel.
+5. **Expliquer la sécurité** : signature Ed25519, IAM par fonction, workers en ingress
+   interne, URL signée, Workload Identity, Secret Manager.
+6. **Dérouler le parcours IDE → prod** : branche, PR, review, tag, deploy.
+
+Répartition : chacun exécute surtout les tests d'un domaine **qu'il n'a pas construit**,
+puis le propriétaire du domaine relit les résultats.
+
+| Domaine | Propriétaire | Exécute |
+| --- | --- | --- |
+| Bot Discord (§3) | B | C, puis A pour l'admin |
+| Site web (§4) | C | A et B |
+| Observabilité, scaling, foundation (§7 à §9) | A | B et C pour O1 à O4 ; A pour les alertes et le cluster |
+| Sécurité, diagramme (§6) | A et C | C |
+
+| Membre | 1 | 2 | 3 | 4 | 5 | 6 | Teams (micro, webcam, partage) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A | | | | | | | |
+| B | | | | | | | |
+| C | | | | | | | |
+
+## 11. Tickets à fermer avec ces preuves
+
+| Ticket | Tests |
+| --- | --- |
+| BOT-07a #54, BOT-07b #55 | D11, D11b, D12 et D13, après le deploy de E1 et E3 |
+| BOT-09 #57 | O1, O8 |
+| DRAW-05 #64 | S2 à S4, O4, C1 et C2 |
+| SRV-05 #35 | D15, O6 |
+| OBS-02 #74, OBS-06 #79 | O4 |
+| OBS-03 #75 | O1 à O3, après correction de E2 |
+| OBS-04 #76 | O5, O6, S3 |
+| OBS-05a #77, OBS-05b #78 | S4, C1 à C4 |
+| OBS-07 #129 | O3 |
+| WEB-06 #72 | W10, W11 |
+| SEC-01 #83, SEC-03 #85 | A1 à A7 |
+| TEST-02 #81 | D1, W2, W3 (automatisation à faire) |
+| DOC-02 #87 | A8 |
+| DOC-03 #88 | §10 complet, puis la répétition en prd |

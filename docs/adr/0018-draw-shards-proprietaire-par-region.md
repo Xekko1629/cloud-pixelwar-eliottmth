@@ -74,6 +74,10 @@ expirent.
 - **Métriques** : le shard émet `pixelwar.draw.result_pixels` et `pixelwar.draw.result_age`
   avec les mêmes noms et attributs que l'ancien `draw-worker`, une fois par pixel, exportées au
   plus toutes les 10 s.
+- **Traçabilité** (02/12, sujet §4) : chaque ligne `draw.shard.batch` liste les
+  `correlation_ids` distincts du lot (100 au plus, les autres comptés dans
+  `correlation_ids_omitted`) ; `draw.shard.failed` porte le `correlation_id` du message.
+  Un trait web se retrouve ainsi jusqu'à son écriture : `jsonPayload.correlation_ids:"<id>"`.
 - **Nouveau motif** `tile_full` côté `discord-notifier` (tuile proche de 1 Mio).
 - **Grafana** : les 4 requêtes des panneaux File, Refus et Instances passent de
   `="draw-worker"` à `=~"draw-worker|draw-shard-.*"` (l'historique reste visible) ; les

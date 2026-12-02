@@ -52,12 +52,12 @@ module "snapshot_worker" {
   concurrency     = 1
   memory          = "1Gi"
   timeout_seconds = 300
-  environment_variables = {
+  environment_variables = merge({
     APP_ENV                         = var.environment
     GOOGLE_CLOUD_PROJECT            = var.project_id
     SNAPSHOT_REQUESTED_SUBSCRIPTION = local.snapshot_worker_subscription
     SNAPSHOTS_BUCKET                = local.snapshots_bucket
-  }
+  }, local.overview_enabled ? { OVERVIEW_BUCKET = local.overview_bucket } : {})
   secrets = {
     DISCORD_APPLICATION_ID = { secret = "discord-application-id", version = var.discord_application_id_version }
   }
@@ -78,6 +78,15 @@ resource "google_storage_bucket_iam_member" "snapshot_worker_objects" {
 
   bucket = local.snapshots_bucket
   role   = "roles/storage.objectCreator"
+  member = module.snapshot_worker[0].service_account_member
+}
+
+# Reads the far-view pyramid (render of a large painted area), in the overview bucket only.
+resource "google_storage_bucket_iam_member" "snapshot_worker_overview" {
+  count = local.discord_pipeline_enabled && local.overview_enabled ? 1 : 0
+
+  bucket = local.overview_bucket
+  role   = "roles/storage.objectViewer"
   member = module.snapshot_worker[0].service_account_member
 }
 

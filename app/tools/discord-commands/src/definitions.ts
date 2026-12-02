@@ -42,8 +42,8 @@ export function commandDefinitions(global: boolean): Command[] {
     },
     {
       type: 1, name: 'snapshot', description: 'Créer un snapshot horodaté du dessin.',
-      // Restrictive interpretation pending clarification of the project brief.
-      default_member_permissions: '0',
+      // Open to everyone, as the subject (§3.2) lists it; only /admin is restricted.
+      default_member_permissions: null,
     },
     {
       type: 1, name: 'admin', description: 'Administrer la grille.',

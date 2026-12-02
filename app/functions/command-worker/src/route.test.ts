@@ -30,9 +30,9 @@ describe('command routing', () => {
   it('routes get without an admin privilege', () => {
     expect(routeCommand(read('get', {}), noAdmins).type).toBe('render-requested');
   });
-  it.each(['admin', 'snapshot'])('denies %s by default with a notification event', (name) => {
-    const command = read(name, name === 'admin' ? { subcommand: 'clear' } : {});
-    expect(routeCommand(command, noAdmins)).toMatchObject({ type: 'command-rejected', payload: { command: name, reason: 'unauthorized' } });
+  it('denies admin by default with a notification event', () => {
+    const command = read('admin', { subcommand: 'clear' });
+    expect(routeCommand(command, noAdmins)).toMatchObject({ type: 'command-rejected', payload: { command: 'admin', reason: 'unauthorized' } });
   });
   it('authorizes by exact user ID or configured role, not Discord UI permissions', () => {
     const command = read('admin', { subcommand: 'clear' });
@@ -40,9 +40,8 @@ describe('command routing', () => {
     expect(routeCommand(command, { user_ids: [], role_ids: [command.actor.roles[0]] }).type).toBe('admin-requested');
     expect(routeCommand(command, { user_ids: ['123'], role_ids: ['456'] }).type).toBe('command-rejected');
   });
-  it('routes an authorized snapshot with the same restricted policy as BOT-02', () => {
-    const command = read('snapshot', {});
-    expect(routeCommand(command, { user_ids: [command.actor.uid], role_ids: [] }).type).toBe('snapshot-requested');
+  it('routes a snapshot for everyone, as the subject lists it (§3.2)', () => {
+    expect(routeCommand(read('snapshot', {}), noAdmins).type).toBe('snapshot-requested');
   });
   it('copies authorized admin options and notification context', () => {
     const command = read('admin', { subcommand: 'size', width: 10_000, height: 20_000 });
