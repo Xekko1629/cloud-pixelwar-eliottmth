@@ -67,6 +67,15 @@ run "disabled_by_default" {
     )
     error_message = "Flag off: the web-proxy publishes on pixel-draw exactly as before."
   }
+  assert {
+    condition = (
+      module.command_worker[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw" &&
+      length(setintersection(keys(module.command_worker[0].environment_variables), ["DRAW_SHARDS", "QUOTA_RESERVER_URL", "PIXEL_REJECTED_TOPIC"])) == 0 &&
+      length(google_cloud_run_service_iam_member.quota_reserver_command_worker) == 0 &&
+      join(",", module.pixel_processed[0].publishers) == "draw_worker" && join(",", module.pixel_rejected[0].publishers) == "draw_worker"
+    )
+    error_message = "Flag off: Discord pixels go to the draw-worker exactly as before."
+  }
 }
 
 run "dev_only" {
@@ -95,6 +104,18 @@ run "needs_the_draw_delivery" {
   assert {
     condition     = length(module.draw_shard) == 0
     error_message = "draw-shard reuses the Pub/Sub agent and push grants of the /draw delivery."
+  }
+}
+
+run "needs_the_quota_reserver" {
+  command = plan
+  variables {
+    enable_draw_shards = true
+    enable_web_api     = false
+  }
+  assert {
+    condition     = length(module.draw_shard) == 0 && module.command_worker[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw"
+    error_message = "Discord pixels reserve their quota through the quota-reserver, which comes with the web API."
   }
 }
 
@@ -132,17 +153,37 @@ run "four_shards_fed_by_pixel_draw_web" {
       module.draw_shard[index].environment_variables.PIXEL_DRAW_WEB_SUBSCRIPTION == "projects/pixelwar-test/subscriptions/draw-shard-${index}" &&
       module.draw_shard[index].environment_variables.DRAW_SHARDS == "4" &&
       module.draw_shard[index].environment_variables.DRAW_SHARD_INDEX == index &&
+      module.draw_shard[index].environment_variables.PIXEL_PROCESSED_TOPIC == "pixel-processed" &&
+      module.draw_shard[index].environment_variables.PIXEL_REJECTED_TOPIC == "pixel-rejected" &&
       google_project_iam_member.draw_shard_firestore[index].role == "roles/datastore.user"
     )])
-    error_message = "One private instance per shard, 1 000 pushes waiting for their batch, told its index and N."
+    error_message = "One private instance per shard, 1 000 pushes waiting for their batch, told its index, N and the result topics."
   }
   assert {
     condition = (
       module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw-web" &&
       module.web_proxy[0].environment_variables.DRAW_SHARDS == "4" &&
-      length(module.draw_worker_subscription) == 1 && module.draw_worker[0].max_instances == 5
+      join(",", module.pixel_draw_web[0].publishers) == "command_worker,web_proxy"
     )
-    error_message = "Web pixels go to the shards with N; Discord keeps pixel-draw and the draw-worker."
+    error_message = "Web pixels go to the shards with N."
+  }
+  assert {
+    condition = (
+      module.command_worker[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw-web" &&
+      module.command_worker[0].environment_variables.DRAW_SHARDS == "4" &&
+      startswith(module.command_worker[0].environment_variables.QUOTA_RESERVER_URL, "https://quota-reserver-") &&
+      module.command_worker[0].environment_variables.PIXEL_REJECTED_TOPIC == "pixel-rejected" &&
+      google_cloud_run_service_iam_member.quota_reserver_command_worker[0].role == "roles/run.invoker" &&
+      google_cloud_run_service_iam_member.quota_reserver_command_worker[0].member == module.command_worker[0].service_account_member
+    )
+    error_message = "Discord pixels reserve their quota through the quota-reserver, then go to the shards (ADR-0018)."
+  }
+  assert {
+    condition = (
+      join(",", module.pixel_processed[0].publishers) == "draw_shard_0,draw_shard_1,draw_shard_2,draw_shard_3,draw_worker" &&
+      join(",", module.pixel_rejected[0].publishers) == "command_worker,draw_shard_0,draw_shard_1,draw_shard_2,draw_shard_3,draw_worker"
+    )
+    error_message = "The shards publish the results of Discord pixels; the command-worker its quota refusals."
   }
 }
 

@@ -53,7 +53,10 @@ function fakeStore(config: Record<string, unknown> = {}) {
     return next;
   };
   const db = {
-    doc: (path: string) => ({ path, get: async () => snapshot(path) }),
+    doc: (path: string) => ({
+      path, get: async () => snapshot(path),
+      update: async (data: Record<string, unknown>) => { put(path, applyUpdate(path, [data])); },
+    }),
     getAll: async (...refs: { path: string }[]) => { reads.push(...refs.map((ref) => ref.path)); return refs.map((ref) => snapshot(ref.path)); },
     batch: () => {
       const ops: { path: string; run: () => Record<string, unknown> }[] = [];
@@ -141,8 +144,8 @@ describe('createShardWriter settings', () => {
 describe('createShardWriter batches', () => {
   it('writes new tiles with create, then updates them with field paths and preconditions', async () => {
     const store = setup();
-    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 3 }))).toEqual({ type: 'applied' });
-    expect(await store.shard.submit(pixel({ x: 1, y: 0, color: 4 }))).toEqual({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 3 }))).toMatchObject({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 1, y: 0, color: 4 }))).toMatchObject({ type: 'applied' });
     expect(colors(store).slice(0, 3)).toEqual([3, 4, 0]);
     const metadata = store.docs.get(`tile_metadata/${tileId(1, 0, 0)}`)!.data;
     expect(Object.keys(metadata.pixels as object).sort()).toEqual(['0', '1']);
@@ -156,7 +159,7 @@ describe('createShardWriter batches', () => {
   it('batches what arrives within the window, and flushes at once at max_pending', async () => {
     const store = setup({}, { window_ms: 60_000, max_pending: 3 });
     const outcomes = await Promise.all([0, 1, 2].map((x) => store.shard.submit(pixel({ x, y: 0, color: 1 }))));
-    expect(outcomes).toEqual(Array(3).fill({ type: 'applied' }));
+    expect(outcomes).toMatchObject(Array(3).fill({ type: 'applied' }));
     expect(store.events).toHaveLength(1);
     expect(store.events[0]).toMatchObject({ pixels: 3, tiles: 1, packets: 1, deltas: 1 });
     expect(store.events[0].age_ms).toEqual({ p50: 1000, p95: 1000, max: 1000 });
@@ -173,21 +176,50 @@ describe('createShardWriter batches', () => {
     const [, delta] = deltaDocs(store)[0];
     expect(decodeDelta(delta.data.pixels as Uint8Array).sort((p, q) => p.x - q.x)).toEqual([{ x: 0, y: 0, color: 5 }, { x: 1, y: 0, color: 7 }]);
     const late = createShardWriter(store.db, { now: () => now, window_ms: 1 });
-    expect(await late.submit(older)).toEqual({ type: 'ignored' });
-    expect(await late.submit(newer)).toEqual({ type: 'ignored' });
+    expect(await late.submit(older)).toMatchObject({ type: 'ignored' });
+    expect(await late.submit(newer)).toMatchObject({ type: 'ignored' });
   });
 
   it('acknowledges refusals without writing; a future event is an error (503)', async () => {
     const store = setup({ paused: true });
-    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toEqual({ type: 'rejected', reason: 'paused' });
+    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toMatchObject({ type: 'rejected', reason: 'paused' });
     const sized = setup({ size: { width: 10_000, height: 10_000 } });
-    expect(await sized.shard.submit(pixel({ x: 10_000, y: 0, color: 1 }))).toEqual({ type: 'rejected', reason: 'out_of_bounds' });
-    expect(await sized.shard.submit(pixel({ x: 0, y: 0, color: 1 }, now - MAX_DRAW_AGE_MS - 1))).toEqual({ type: 'rejected', reason: 'expired' });
+    expect(await sized.shard.submit(pixel({ x: 10_000, y: 0, color: 1 }))).toMatchObject({ type: 'rejected', reason: 'out_of_bounds' });
+    expect(await sized.shard.submit(pixel({ x: 0, y: 0, color: 1 }, now - MAX_DRAW_AGE_MS - 1))).toMatchObject({ type: 'rejected', reason: 'expired' });
     await expect(sized.shard.submit(pixel({ x: 0, y: 0, color: 1 }, now + 60_000))).rejects.toMatchObject({ code: 'future_event' });
     expect(sized.events.at(-1)).toMatchObject({ failed: 1 });
     expect(sized.events.slice(0, 2).map((e) => e.rejected_reasons)).toEqual([{ out_of_bounds: 1 }, { expired: 1 }]);
     expect(sized.events.at(-1)!.age_ms).toBeNull();
     expect(deltaDocs(sized)).toHaveLength(0);
+  });
+
+  it('stamps each outcome with its batch time and canvas version, and an applied pixel with its region', async () => {
+    const store = setup();
+    expect(await store.shard.submit(pixel({ x: 1500, y: 3, color: 1 }))).toEqual({
+      type: 'applied', region: regionId(1, 0), processed_at: new Date(now).toISOString(), canvas_version: 1,
+    });
+    const paused = setup({ paused: true, canvas_version: 4 });
+    expect(await paused.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toEqual({
+      type: 'rejected', reason: 'paused', processed_at: new Date(now).toISOString(), canvas_version: 4,
+    });
+  });
+
+  it('records the most recent refusal of each user once per batch, and skips a missing user', async () => {
+    const store = setup({ paused: true }, { window_ms: 60_000, max_pending: 3 });
+    const uid = '123456789012345678';
+    store.docs.set(`users/${uid}`, { data: { used_pixels: 2 }, time: Timestamp.fromMillis(9_999) });
+    const older = pixel({ x: 0, y: 0, color: 1 }, now - 2000);
+    const newer = pixel({ x: 1, y: 0, color: 1 }, now - 1000);
+    const stranger = pixel({ x: 2, y: 0, color: 1 }, now - 1000, { author: { uid: '223456789012345678', name: 'Other' } });
+    const outcomes = await Promise.all([store.shard.submit(newer), store.shard.submit(older), store.shard.submit(stranger)]);
+    expect(outcomes.map((outcome) => outcome.type)).toEqual(['rejected', 'rejected', 'rejected']);
+    expect(store.docs.get(`users/${uid}`)!.data).toEqual({
+      used_pixels: 2, updated_at: Timestamp.fromMillis(now),
+      last_rejection: { event_id: newer.event_id, reason: 'paused', at: Timestamp.fromMillis(now) },
+    });
+    expect(store.docs.has('users/223456789012345678')).toBe(false);
+    expect(store.events).toHaveLength(1);
+    expect(store.events[0]).toMatchObject({ rejected: 3, rejection_writes: 1, failed: 0 });
   });
 
   it('fails every pixel of a batch when config/global is invalid', async () => {
@@ -227,7 +259,7 @@ describe('createShardWriter batches', () => {
     };
     await expect(store.shard.submit(command)).rejects.toThrow('bounds unavailable');
     expect(colors(store)[8 * 64 + 7]).toBe(1); // Written, not acknowledged.
-    expect(await store.shard.submit(command)).toEqual({ type: 'ignored' });
+    expect(await store.shard.submit(command)).toMatchObject({ type: 'ignored' });
     expect(store.docs.get('config/global')!.data.bounds).toEqual({ min_x: 7, min_y: 8, max_x: 7, max_y: 8 });
   });
 
@@ -245,7 +277,7 @@ describe('createShardWriter conflicts and failures', () => {
     const store = setup();
     await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }));
     store.touch(`tile_colors/${tileId(1, 0, 0)}`);
-    expect(await store.shard.submit(pixel({ x: 1, y: 0, color: 2 }))).toEqual({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 1, y: 0, color: 2 }))).toMatchObject({ type: 'applied' });
     expect(store.events.at(-1)).toMatchObject({ conflicts: 1, tile_reads: 1 });
     expect(colors(store).slice(0, 2)).toEqual([1, 2]);
   });
@@ -255,7 +287,7 @@ describe('createShardWriter conflicts and failures', () => {
     const other = createShardWriter(store.db, { now: () => now, window_ms: 1 });
     const first = store.shard.submit(pixel({ x: 0, y: 0, color: 1 }));
     await other.submit(pixel({ x: 1, y: 0, color: 2 }));
-    expect(await first).toEqual({ type: 'applied' });
+    expect(await first).toMatchObject({ type: 'applied' });
     expect(colors(store).slice(0, 2)).toEqual([1, 2]);
   });
 
@@ -264,7 +296,7 @@ describe('createShardWriter conflicts and failures', () => {
     store.failures.push(coded(14), coded(14));
     await expect(store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).rejects.toMatchObject({ code: 14 });
     expect(store.events.at(-1)).toMatchObject({ failed: 1, conflicts: 0 });
-    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toEqual({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toMatchObject({ type: 'applied' });
   });
 
   it('a corrupt tile fails its own pixels only, without retrying', async () => {
@@ -272,18 +304,18 @@ describe('createShardWriter conflicts and failures', () => {
     store.docs.set(`tile_colors/${tileId(1, 0, 0)}`, { data: { canvas_version: 1, tx: 0, ty: 0, region: regionId(0, 0) }, time: Timestamp.fromMillis(9) });
     const results = await Promise.allSettled([pixel({ x: 0, y: 0, color: 1 }), pixel({ x: 64, y: 0, color: 1 })].map((c) => store.shard.submit(c)));
     expect(results[0]).toMatchObject({ status: 'rejected', reason: { code: 'invalid_state' } });
-    expect(results[1]).toEqual({ status: 'fulfilled', value: { type: 'applied' } });
+    expect(results[1]).toMatchObject({ status: 'fulfilled', value: { type: 'applied' } });
   });
 
   it('refuses a pixel that would bring the metadata document over its limit (tile_full)', async () => {
     // One empty tile is about 200 estimated bytes and one entry about 100: room for two.
     const store = setup({}, { max_metadata_bytes: 420 });
     const first = pixel({ x: 0, y: 0, color: 1 }, now - 300);
-    expect(await store.shard.submit(first)).toEqual({ type: 'applied' });
-    expect(await store.shard.submit(pixel({ x: 1, y: 0, color: 1 }))).toEqual({ type: 'applied' });
-    expect(await store.shard.submit(pixel({ x: 2, y: 0, color: 1 }))).toEqual({ type: 'rejected', reason: 'tile_full' });
+    expect(await store.shard.submit(first)).toMatchObject({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 1, y: 0, color: 1 }))).toMatchObject({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 2, y: 0, color: 1 }))).toMatchObject({ type: 'rejected', reason: 'tile_full' });
     // Replacing an entry by one of the same size does not grow the document.
-    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 9 }, now - 200))).toEqual({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 9 }, now - 200))).toMatchObject({ type: 'applied' });
     expect(colors(store).slice(0, 3)).toEqual([9, 1, 0]);
     expect(store.events.at(-2)).toMatchObject({ rejected: 1 });
   });
@@ -312,6 +344,6 @@ describe('createShardWriter cache', () => {
 
   it('an observability error never fails a pixel', async () => {
     const store = setup({}, { onBatch: () => { throw new Error('exporter down'); } });
-    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toEqual({ type: 'applied' });
+    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toMatchObject({ type: 'applied' });
   });
 });

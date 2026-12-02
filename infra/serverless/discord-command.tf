@@ -43,7 +43,7 @@ module "command_worker" {
   min_instances   = 0
   max_instances   = 2
   timeout_seconds = 30
-  environment_variables = {
+  environment_variables = merge({
     APP_ENV                      = var.environment
     GOOGLE_CLOUD_PROJECT         = var.project_id
     DISCORD_COMMAND_SUBSCRIPTION = local.command_worker_subscription
@@ -52,7 +52,16 @@ module "command_worker" {
     COMMAND_REJECTED_TOPIC       = local.command_rejected_topic
     RENDER_REQUESTED_TOPIC       = local.render_requested_topic
     SNAPSHOT_REQUESTED_TOPIC     = local.snapshot_requested_topic
-  }
+    },
+    # Draw shards (ADR-0018): a Discord pixel reserves its quota, then goes to its shard; a
+    # refused one is answered on pixel-rejected. Flag off: exactly the variables above.
+    local.draw_shards_enabled ? {
+      PIXEL_DRAW_TOPIC     = local.pixel_draw_web_topic
+      DRAW_SHARDS          = tostring(var.draw_shard_count)
+      QUOTA_RESERVER_URL   = local.quota_reserver_url
+      PIXEL_REJECTED_TOPIC = local.pixel_rejected_topic
+    } : {},
+  )
   secrets = {
     DISCORD_APPLICATION_ID  = { secret = "discord-application-id", version = var.discord_application_id_version }
     DISCORD_ADMIN_ALLOWLIST = { secret = "admin-allowlist", version = var.admin_allowlist_version }

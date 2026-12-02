@@ -4,25 +4,35 @@ import type { AddressInfo } from 'node:net';
 import { http } from '@google-cloud/functions-framework';
 import { getTestServer } from '@google-cloud/functions-framework/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { DrawProcessingError, drawShardOf, type ShardBatchEvent, type ShardWriter } from '@pixelwar/shared/drawing';
-import { webDrawEvent } from '../../../testing/draw-worker-fixtures';
+import { DrawProcessingError, drawShardOf, resultEventId, type DrawResult, type ShardBatchEvent, type ShardWriter } from '@pixelwar/shared/drawing';
+import type { DrawResultEvent } from '@pixelwar/shared/events';
+import { discordDrawEvent, webDrawEvent } from '../../../testing/draw-worker-fixtures';
+import { testApplication } from '../../../testing/discord-proxy-fixtures';
 import { batchLogger, createDrawShardHandler, lazySubmit, shardFromEnv } from './index';
 
 const subscription = 'projects/demo-pixelwar-test/subscriptions/draw-shard';
-const push = (event: unknown = webDrawEvent(), attributes: Record<string, string> = {}) => ({
+const traceparent = `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`;
+const push = (event: { correlation_id: string } = webDrawEvent(), attributes: Record<string, string> = {}) => ({
   subscription,
   message: { messageId: '123', data: Buffer.from(JSON.stringify(event)).toString('base64'), attributes: {
-    correlation_id: webDrawEvent().correlation_id, traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`, ...attributes,
+    correlation_id: event.correlation_id, traceparent, ...attributes,
   } },
 });
+const stamp = { processed_at: '2026-11-19T10:00:31.000Z', canvas_version: 1 };
 
-const submit = vi.fn<ShardWriter['submit']>(async () => ({ type: 'applied' }));
+const submit = vi.fn<ShardWriter['submit']>(async () => ({ type: 'applied', region: '0_0', ...stamp }));
+const publish = vi.fn(async (_event: DrawResultEvent, _attributes: unknown) => 'ok');
+const recorded: DrawResult[] = [];
 const lines: string[] = [];
 const open = { value: 0 };
 let server: Server;
 let url: string;
 beforeAll(async () => {
-  http('draw-shard-test', createDrawShardHandler({ subscription, submit, write: (line) => lines.push(line), open }));
+  http('draw-shard-test', createDrawShardHandler({
+    subscription, submit, write: (line) => lines.push(line), open, applicationId: testApplication, publish,
+    record: (result) => { recorded.push(result); },
+  }));
+  http('draw-shard-no-publisher', createDrawShardHandler({ subscription, submit, applicationId: testApplication, write: () => {} }));
   http('draw-shard-routed', createDrawShardHandler({ subscription, submit, write: (line) => lines.push(line), shard: { index: 1, count: 4 } }));
   http('draw-shard-unconfigured', createDrawShardHandler({ subscription: 'nope', submit }));
   server = getTestServer('draw-shard-test');
@@ -43,7 +53,7 @@ const serve = async (name: string) => {
 describe('draw-shard handler', () => {
   it('acknowledges (204) only after the writer settled the pixel', async () => {
     let release!: () => void;
-    submit.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ type: 'ignored' }); }));
+    submit.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({ type: 'ignored', ...stamp }); }));
     const pending = send(push());
     await vi.waitFor(() => expect(open.value).toBe(1));
     release();
@@ -51,6 +61,28 @@ describe('draw-shard handler', () => {
     expect(response.status).toBe(204);
     expect(open.value).toBe(0);
     expect(submit.mock.calls.at(-1)?.[0]).toMatchObject({ source: 'web', pixels: [{ x: 0, y: 0, color: 2 }] });
+    expect(recorded.at(-1)).toMatchObject({ type: 'pixel-processed', source: 'web', ignored_pixels: 1 });
+    expect(publish).not.toHaveBeenCalled(); // A web pixel has no result event.
+  });
+  it('publishes the result of a Discord pixel after it settled, then acknowledges', async () => {
+    const event = discordDrawEvent();
+    submit.mockResolvedValueOnce({ type: 'rejected', reason: 'tile_full', ...stamp });
+    expect((await send(push(event))).status).toBe(204);
+    const [published, attributes] = publish.mock.calls.at(-1)!;
+    expect(attributes).toEqual({ correlation_id: event.correlation_id, traceparent });
+    expect(published).toMatchObject({
+      type: 'pixel-rejected', event_id: resultEventId(event.event_id), occurred_at: stamp.processed_at, source: 'discord',
+      payload: { result: { type: 'pixel-rejected', reason: 'tile_full', requested_pixels: 1 }, discord: event.source === 'discord' ? event.payload.discord : {} },
+    });
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ event_type: 'draw.shard.result_published', result_type: 'pixel-rejected' });
+    expect(lines.at(-1)).not.toContain('interaction_token');
+  });
+  it('answers 503 when the result of a Discord pixel cannot be published', async () => {
+    publish.mockRejectedValueOnce(new Error('synthetic-outage'));
+    expect((await send(push(discordDrawEvent()))).status).toBe(503);
+    const other = await serve('draw-shard-no-publisher');
+    try { expect((await send(push(discordDrawEvent()), other.url)).status).toBe(503); }
+    finally { other.server.close(); }
   });
   it('answers 400 to an invalid message or command, 503 to a write failure, without leaking errors', async () => {
     expect((await send({ ...push(), subscription: 'projects/demo-pixelwar-test/subscriptions/other' })).status).toBe(400);
@@ -66,7 +98,7 @@ describe('draw-shard handler', () => {
     expect((await fetch(`${url}/other`, { signal: AbortSignal.timeout(3000) })).status).toBe(404);
     const response = await fetch(`${url}/`, { signal: AbortSignal.timeout(3000) });
     expect(response.status).toBe(405); expect(response.headers.get('allow')).toBe('POST');
-    expect((await send({ ...push(), padding: 'x'.repeat(17_000) })).status).toBe(413);
+    expect((await send({ ...push(), padding: 'x'.repeat(140_000) })).status).toBe(413);
   });
   it('is unavailable (503) without a valid subscription', async () => {
     const other = await serve('draw-shard-unconfigured');
@@ -88,14 +120,30 @@ describe('draw-shard handler', () => {
 });
 
 describe('draw-shard wiring', () => {
-  it('logs one line per batch with the open requests', () => {
+  it('exports a configured entry point that refuses (400) a push of another subscription and logs it to stdout', async () => {
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'demo-pixelwar-test');
+    vi.stubEnv('PIXEL_DRAW_WEB_SUBSCRIPTION', subscription);
+    vi.resetModules();
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    try {
+      const { handleDrawShard } = await import('./index');
+      http('draw-shard-entry', handleDrawShard);
+      const other = await serve('draw-shard-entry');
+      try { expect((await send({ ...push(), subscription: 'projects/demo-pixelwar-test/subscriptions/other' }, other.url)).status).toBe(400); }
+      finally { other.server.close(); }
+      expect(String(stdout.mock.calls.at(-1)?.[0])).toContain('draw.shard.invalid');
+    } finally { stdout.mockRestore(); vi.unstubAllEnvs(); }
+  });
+  it('logs one line per batch with the open requests, then flushes the metrics', () => {
     const out: string[] = [];
-    batchLogger((line) => out.push(line), { value: 7 })({ pixels: 3, applied: 3 } as ShardBatchEvent);
+    const flush = vi.fn(async () => { throw new Error('export failed'); });
+    batchLogger((line) => out.push(line), { value: 7 }, flush)({ pixels: 3, applied: 3 } as ShardBatchEvent);
     expect(JSON.parse(out[0])).toMatchObject({ function: 'draw-shard', severity: 'INFO', event_type: 'draw.shard.batch', open_requests: 7, pixels: 3 });
+    expect(flush).toHaveBeenCalledTimes(1);
     expect(() => batchLogger(() => { throw new Error('stdout closed'); }, { value: 0 })({} as ShardBatchEvent)).not.toThrow();
   });
   it('creates the writer once, on the first pixel', async () => {
-    const writer = { submit: vi.fn(async () => ({ type: 'applied' as const })), stats: vi.fn() } as unknown as ShardWriter;
+    const writer = { submit: vi.fn(async () => ({ type: 'ignored' as const, ...stamp })), stats: vi.fn() } as unknown as ShardWriter;
     const create = vi.fn(() => writer);
     const lazy = lazySubmit(create);
     expect(create).not.toHaveBeenCalled();

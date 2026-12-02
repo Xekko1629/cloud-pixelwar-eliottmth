@@ -1,12 +1,16 @@
 import { PubSub } from '@google-cloud/pubsub';
+import type { DrawResultEvent } from '@pixelwar/shared/events';
 import type { OutputType, RoutedEvent } from './route';
 
-export type PublishEvent = (event: RoutedEvent, attributes: { correlation_id: string; traceparent: string }) => Promise<unknown>;
-export type Topics = Partial<Record<OutputType, string>>;
+/** A routed command, or the pixel-rejected answer of a Discord pixel refused its quota (ADR-0018). */
+export type PublishedEvent = RoutedEvent | DrawResultEvent;
+/** `shard`: the owner of a Discord pixel's region, when the draw shards are on (ADR-0018). */
+export type PublishEvent = (event: PublishedEvent, attributes: { correlation_id: string; traceparent: string; shard?: string }) => Promise<unknown>;
+export type Topics = Partial<Record<PublishedEvent['type'], string>>;
 
 /** A configured route only; missing topics fail without acknowledging the source. */
 export function createEventPublisher(projectId: string, names: Topics, client?: PubSub): PublishEvent {
-  const topics = new Map<OutputType, ReturnType<PubSub['topic']>>();
+  const topics = new Map<PublishedEvent['type'], ReturnType<PubSub['topic']>>();
   let pubsub = client;
   const configured = { ...names };
   return async (event, attributes) => {

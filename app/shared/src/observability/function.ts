@@ -9,7 +9,7 @@ import type { Severity } from './logger';
 type Runtime = ReturnType<typeof createObservability>;
 type Carrier = { correlation_id: string; traceparent: string };
 type Service = 'discord-proxy' | 'web-proxy' | 'tile-reader' | 'command-worker' | 'draw-worker' | 'discord-notifier' | 'admin-worker' | 'render-worker'
-  | 'snapshot-worker' | 'snapshot-notifier';
+  | 'snapshot-worker' | 'snapshot-notifier' | 'draw-shard';
 export interface FunctionOperation {
   attributes(): Carrier;
   logFields(): Record<string, string | boolean>;
@@ -30,15 +30,15 @@ interface Options {
   now?: () => number;
 }
 
-/** One lazy SDK per function instance. Never logs errors/credentials or replays business work on SDK failure. */
-export function createFunctionTelemetry(service: Service, options: Options = {}): FunctionTelemetry {
-  const write = options.writeLog ?? ((line: string) => { process.stdout.write(line); });
-  const now = options.now ?? Date.now;
-  const warning = (event: string, fields: Record<string, string | number> = {}) => {
-    try { write(`${JSON.stringify({ severity: 'WARNING', function: service, event_type: event, ...fields })}\n`); } catch { /* Best effort only. */ }
-  };
+const warner = (service: Service, write: (line: string) => void) => (event: string, fields: Record<string, string | number> = {}) => {
+  try { write(`${JSON.stringify({ severity: 'WARNING', function: service, event_type: event, ...fields })}\n`); } catch { /* Best effort only. */ }
+};
+
+/** The lazy SDK of one function instance: Google exporters in dev/prd, none in tests. */
+function lazyRuntime(service: Service, write: (line: string) => void, getRuntime?: Options['getRuntime']) {
+  const warning = warner(service, write);
   const initialize = async (): Promise<Runtime> => {
-    if (options.getRuntime) return options.getRuntime();
+    if (getRuntime) return getRuntime();
     const config = { serviceName: service, projectId: process.env.GOOGLE_CLOUD_PROJECT ?? '',
       environment: process.env.APP_ENV === 'prd' ? 'prd' as const : 'dev' as const,
       region: process.env.FUNCTION_REGION || process.env.GOOGLE_CLOUD_REGION || 'unknown',
@@ -54,7 +54,35 @@ export function createFunctionTelemetry(service: Service, options: Options = {})
     return createObservability(config);
   };
   let runtime: Promise<Runtime | undefined> | undefined;
-  const get = () => runtime ??= initialize().catch(() => { warning('telemetry.initialization_failed'); return undefined; });
+  return () => runtime ??= initialize().catch(() => { warning('telemetry.initialization_failed'); return undefined; });
+}
+
+/**
+ * Draw results observed in batches (draw-shard, ADR-0018): the same metrics as a draw-worker
+ * result (pixelwar.draw.result_pixels, pixelwar.draw.result_age), without a span nor an export
+ * per message. flush() exports the metrics at most every 10 s (flushRequest), after a batch,
+ * while its requests still hold the CPU.
+ */
+export function createResultMetrics(service: Service, options: Options = {}) {
+  const write = options.writeLog ?? ((line: string) => { process.stdout.write(line); });
+  const warning = warner(service, write);
+  const get = lazyRuntime(service, write, options.getRuntime);
+  return {
+    record(result: DrawObservation): void {
+      void get().then((obs) => { obs?.functions.drawResult(result); }).catch(() => { warning('telemetry.operation_failed'); });
+    },
+    async flush(): Promise<void> {
+      try { await (await get())?.flushRequest(); } catch { warning('telemetry.flush_failed', { flush_ms: 0 }); }
+    },
+  };
+}
+
+/** One lazy SDK per function instance. Never logs errors/credentials or replays business work on SDK failure. */
+export function createFunctionTelemetry(service: Service, options: Options = {}): FunctionTelemetry {
+  const write = options.writeLog ?? ((line: string) => { process.stdout.write(line); });
+  const now = options.now ?? Date.now;
+  const warning = warner(service, write);
+  const get = lazyRuntime(service, write, options.getRuntime);
 
   async function run<T>(request: boolean, name: string, attributes: Carrier, work: (operation: FunctionOperation) => Promise<T>): Promise<T> {
     const obs = await get();

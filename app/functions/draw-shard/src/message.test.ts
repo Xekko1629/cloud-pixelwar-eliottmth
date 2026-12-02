@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { webDrawEvents } from '../../web-proxy/src/request';
 import { drawNow, discordDrawEvent, webDrawEvent } from '../../../testing/draw-worker-fixtures';
+import { testApplication } from '../../../testing/discord-proxy-fixtures';
 import { InvalidShardMessage, parseShardPush } from './message';
 
 const subscription = 'projects/demo-pixelwar-test/subscriptions/draw-shard';
@@ -14,8 +15,9 @@ const push = (event: unknown = webDrawEvent(), attributes: Record<string, unknow
     },
   },
 });
-const reason = (body: unknown) => {
-  try { parseShardPush(body, subscription); } catch (error) { return error instanceof InvalidShardMessage ? error.reason : 'other'; }
+/** null: no application id configured. */
+const reason = (body: unknown, applicationId: string | null = testApplication) => {
+  try { parseShardPush(body, subscription, applicationId ?? undefined); } catch (error) { return error instanceof InvalidShardMessage ? error.reason : 'other'; }
   return 'accepted';
 };
 
@@ -24,7 +26,8 @@ describe('parseShardPush', () => {
     expect(parseShardPush(push(), subscription)).toEqual({
       command: { event_id: webDrawEvent().event_id, occurred_at: new Date(drawNow).toISOString(), source: 'web',
         author: { uid: '423456789012345678', name: 'Synthetic user' }, pixels: [{ x: 0, y: 0, color: 2 }] },
-      message_id: '123', correlation_id: webDrawEvent().correlation_id, shard: undefined,
+      discord: undefined, message_id: '123', correlation_id: webDrawEvent().correlation_id,
+      traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`, shard: undefined,
     });
     expect(parseShardPush(push(webDrawEvent(), { shard: '3' }), subscription).shard).toBe('3');
   });
@@ -36,15 +39,28 @@ describe('parseShardPush', () => {
     expect(reason({ ...push(), subscription: 'projects/demo-pixelwar-test/subscriptions/other' })).toBe('invalid_envelope');
     expect(reason(null)).toBe('invalid_envelope');
     expect(reason({ ...push(), message: { ...push().message, messageId: '0' } })).toBe('invalid_envelope');
-    expect(reason({ ...push(), message: { ...push().message, data: 'a'.repeat(8193) } })).toBe('invalid_envelope');
+    expect(reason({ ...push(), message: { ...push().message, data: 'a'.repeat(64 * 1024 + 1) } })).toBe('invalid_envelope');
     expect(reason({ ...push(), message: { ...push().message, data: 'not base64!' } })).toBe('invalid_data');
     expect(reason({ ...push(), message: { ...push().message, data: Buffer.from('{').toString('base64') } })).toBe('invalid_data');
   });
-  it('refuses Discord pixels, strokes and malformed events: this topic carries web pixels only', () => {
-    expect(reason(push(discordDrawEvent()))).toBe('invalid_event');
+  it('reads one Discord pixel with its interaction context (ADR-0018)', () => {
+    const event = discordDrawEvent();
+    const parsed = parseShardPush(push(event, { shard: '0' }), subscription, testApplication);
+    expect(parsed.command).toMatchObject({ event_id: event.event_id, source: 'discord', pixels: event.payload.pixels });
+    expect(parsed.discord).toEqual(event.source === 'discord' ? event.payload.discord : undefined);
+  });
+  it('needs the application id for a Discord pixel (503), and refuses a forged context', () => {
+    expect(reason(push(discordDrawEvent()), null)).toBe('other');
+    const event = discordDrawEvent() as Extract<ReturnType<typeof discordDrawEvent>, { source: 'discord' }>;
+    expect(reason(push({ ...event, payload: { ...event.payload, discord: { ...event.payload.discord, interaction_id: '1' } } }))).toBe('invalid_notification');
+    expect(reason(push({ ...event, payload: { ...event.payload, discord: { ...event.payload.discord, interaction_token: '' } } }))).toBe('invalid_notification');
+    expect(reason(push(event), '999999999999999999')).toBe('invalid_notification');
+    expect(reason(push({ ...webDrawEvent(), payload: { ...webDrawEvent().payload, discord: {} } }))).toBe('invalid_notification');
+  });
+  it('refuses strokes and malformed events', () => {
     const event = webDrawEvent();
     expect(reason(push({ ...event, payload: { pixels: [...event.payload.pixels, { x: 1, y: 0, color: 2 }] } }))).toBe('invalid_event');
-    expect(reason(push({ ...event, payload: { ...event.payload, discord: {} } }))).toBe('invalid_event');
+    expect(reason(push({ ...event, source: 'other' }))).toBe('invalid_event');
     expect(reason(push({ ...event, actor: { uid: '0', name: 'x' } }))).toBe('invalid_event');
     expect(reason(push({ ...event, event_id: 'AAAAAAAA-1111-4111-8111-111111111111' }))).toBe('invalid_event');
     expect(reason(push({ ...event, schema_version: 2 }))).toBe('invalid_event');

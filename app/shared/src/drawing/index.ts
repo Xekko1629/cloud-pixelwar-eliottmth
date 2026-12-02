@@ -15,3 +15,4 @@ export {
   createQuotaReservation, parseReservationRequest, InvalidReservationRequest,
   type Reservation, type ReservationRequest,
 } from './reservation';
+export { resultEvent, resultEventId, shardResult, stableId } from './result';

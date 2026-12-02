@@ -766,6 +766,27 @@
       "status": "deployed"
     },
     {
+      "from": "command_worker",
+      "to": "t_pixel_draw_web",
+      "label": "/draw + attribut shard (dev, ADR-0018)",
+      "kind": "event",
+      "status": "deployed"
+    },
+    {
+      "from": "command_worker",
+      "to": "quota_reserver",
+      "label": "réserve 1 pixel Discord (ID token, dev)",
+      "kind": "request",
+      "status": "deployed"
+    },
+    {
+      "from": "draw_shard",
+      "to": "t_pixel_result",
+      "label": "publish (pixels Discord)",
+      "kind": "event",
+      "status": "deployed"
+    },
+    {
       "from": "web_proxy",
       "to": "quota_reserver",
       "label": "réserve N pixels (ID token)",

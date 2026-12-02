@@ -101,11 +101,11 @@ describe('draw-shards writer on the Firestore emulator', () => {
   it('ignores a redelivered pixel and an older one: no second delta, the newest colour stays', async () => {
     const shard = writer();
     const first = pixel({ x: 5, y: 5, color: 3 }, now - 1000);
-    expect(await shard.submit(first)).toEqual({ type: 'applied' });
-    expect(await shard.submit(first)).toEqual({ type: 'ignored' });
-    expect(await shard.submit(pixel({ x: 5, y: 5, color: 9 }, now - 2000))).toEqual({ type: 'ignored' });
+    expect(await shard.submit(first)).toMatchObject({ type: 'applied' });
+    expect(await shard.submit(first)).toMatchObject({ type: 'ignored' });
+    expect(await shard.submit(pixel({ x: 5, y: 5, color: 9 }, now - 2000))).toMatchObject({ type: 'ignored' });
     // A new instance (empty cache) reads the tile and still ignores the replay.
-    expect(await writer().submit(first)).toEqual({ type: 'ignored' });
+    expect(await writer().submit(first)).toMatchObject({ type: 'ignored' });
     expect((await colorsOf(0, 0))[5 * 64 + 5]).toBe(3);
     expect((await deltas()).length).toBe(1);
   });
@@ -140,7 +140,7 @@ describe('draw-shards writer on the Firestore emulator', () => {
     await shardA.submit(pixel({ x: 0, y: 0, color: 1 }));
     await shardB.submit(pixel({ x: 1, y: 0, color: 2 }));
     await shardA.submit(pixel({ x: 2, y: 0, color: 3 }));
-    expect(await shardB.submit(pixel({ x: 3, y: 0, color: 4 }))).toEqual({ type: 'applied' });
+    expect(await shardB.submit(pixel({ x: 3, y: 0, color: 4 }))).toMatchObject({ type: 'applied' });
     expect(b.reduce((sum, e) => sum + e.conflicts, 0)).toBeGreaterThanOrEqual(1);
     expect((await colorsOf(0, 0)).slice(0, 5)).toEqual([1, 2, 3, 4, 0]);
   });
@@ -167,7 +167,7 @@ describe('draw-shards writer on the Firestore emulator', () => {
   it('two instances creating the same new tile: one creates, the other retries as an update', async () => {
     const b: ShardBatchEvent[] = [];
     const results = await Promise.all([writer().submit(pixel({ x: 70, y: 0, color: 5 })), writer(b).submit(pixel({ x: 71, y: 0, color: 6 }))]);
-    expect(results).toEqual([{ type: 'applied' }, { type: 'applied' }]);
+    expect(results).toMatchObject([{ type: 'applied' }, { type: 'applied' }]);
     expect((await colorsOf(1, 0)).slice(6, 8)).toEqual([5, 6]);
   });
 
@@ -177,15 +177,15 @@ describe('draw-shards writer on the Firestore emulator', () => {
     const [result] = await group([pixel({ x: 1, y: 0, color: 7 })]);
     expect(result.type).toBe('pixel-processed');
     // And back: the shard reads the tile the transaction wrote.
-    expect(await writer().submit(pixel({ x: 2, y: 0, color: 8 }))).toEqual({ type: 'applied' });
+    expect(await writer().submit(pixel({ x: 2, y: 0, color: 8 }))).toMatchObject({ type: 'applied' });
     expect((await colorsOf(0, 0)).slice(0, 3)).toEqual([4, 7, 8]);
   });
 
   it('acknowledges refusals without writing: pause and bounds', async () => {
     await ref('config/global').update({ paused: true });
-    expect(await writer().submit(pixel({ x: 0, y: 0, color: 1 }))).toEqual({ type: 'rejected', reason: 'paused' });
+    expect(await writer().submit(pixel({ x: 0, y: 0, color: 1 }))).toMatchObject({ type: 'rejected', reason: 'paused' });
     await ref('config/global').update({ paused: false, size: { width: 10_000, height: 10_000 } });
-    expect(await writer().submit(pixel({ x: 20_000, y: 0, color: 1 }))).toEqual({ type: 'rejected', reason: 'out_of_bounds' });
+    expect(await writer().submit(pixel({ x: 20_000, y: 0, color: 1 }))).toMatchObject({ type: 'rejected', reason: 'out_of_bounds' });
     expect((await db.collection(`${root}/tile_colors`).get()).size).toBe(0);
   });
 });

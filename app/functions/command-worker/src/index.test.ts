@@ -2,7 +2,7 @@ import type { HttpFunction } from '@google-cloud/functions-framework';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { commandFixture, commandPush, commandSubscription, noAdmins } from '../../../testing/command-worker-fixtures';
 import { testApplication } from '../../../testing/discord-proxy-fixtures';
-import { createCommandWorkerHandler, handleCommandWorker } from './index';
+import { createCommandWorkerHandler, drawFromEnv, handleCommandWorker } from './index';
 import { MAX_PUSH_BYTES } from './message';
 
 function setup(changes: Partial<Parameters<typeof createCommandWorkerHandler>[0]> = {}) {
@@ -136,5 +136,43 @@ describe('command worker acknowledgement', () => {
       res as unknown as Parameters<HttpFunction>[1]);
     expect(res.status).toHaveBeenCalledWith(503);
     expect(stdout).toHaveBeenCalled();
+  });
+});
+
+describe('command worker with the draw shards (ADR-0018)', () => {
+  const answer = { granted: 1, refused: 0, retry_after_seconds: null, limit_per_minute: 20, remaining_pixels: 19, reset_at: '2026-12-02T10:01:00.000Z', canvas_version: 2 };
+  it('publishes a granted Discord pixel with its shard attribute', async () => {
+    const reserve = vi.fn(async () => answer);
+    const { invoke, publish, res } = setup({ draw: { shards: 4, reserve } });
+    await invoke();
+    expect(res.status).toHaveBeenCalledWith(204);
+    expect(publish.mock.calls[0][0]).toMatchObject({ type: 'pixel-draw' });
+    expect(publish.mock.calls[0][1]).toMatchObject({ shard: expect.stringMatching(/^[0-3]$/) });
+  });
+  it('answers a refused Discord pixel with pixel-rejected, without publishing the pixel', async () => {
+    const reserve = vi.fn(async () => ({ ...answer, granted: 0, refused: 1, reason: 'insufficient_quota' as const, remaining_pixels: 0, retry_after_seconds: 30 }));
+    const { invoke, publish, res, write } = setup({ draw: { shards: 4, reserve } });
+    await invoke();
+    expect(res.status).toHaveBeenCalledWith(204);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0][0]).toMatchObject({ type: 'pixel-rejected', payload: { result: { reason: 'rate_limit' } } });
+    expect(publish.mock.calls[0][1]).not.toHaveProperty('shard');
+    expect(JSON.parse(write.mock.calls[0][0])).toMatchObject({ severity: 'WARNING', output_type: 'pixel-rejected' });
+  });
+  it('does not acknowledge a Discord pixel when the reservation fails or is not configured', async () => {
+    const failing = setup({ draw: { shards: 4, reserve: vi.fn(async () => { throw new Error('synthetic-outage'); }) } });
+    await failing.invoke();
+    expect(failing.res.status).toHaveBeenCalledWith(503);
+    expect(failing.publish).not.toHaveBeenCalled();
+    const unconfigured = setup({ draw: { shards: 4 } });
+    await unconfigured.invoke();
+    expect(unconfigured.res.status).toHaveBeenCalledWith(503);
+  });
+  it('reads the shards and the reserver from the environment, the shards only when valid', () => {
+    expect(drawFromEnv({})).toBeUndefined();
+    expect(drawFromEnv({ DRAW_SHARDS: '0' })).toBeUndefined();
+    expect(drawFromEnv({ DRAW_SHARDS: '4' })).toEqual({ shards: 4, reserve: undefined });
+    expect(drawFromEnv({ DRAW_SHARDS: '4', QUOTA_RESERVER_URL: 'http://insecure' })?.reserve).toBeUndefined();
+    expect(drawFromEnv({ DRAW_SHARDS: '8', QUOTA_RESERVER_URL: 'https://quota-reserver-abc-ew.a.run.app' })?.reserve).toBeTypeOf('function');
   });
 });
