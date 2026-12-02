@@ -1,6 +1,6 @@
 # Quota of a web request, reserved before its pixels are published (ADR-0017). web-proxy calls
-# quota-reserver with an ID token of its own service account; the draw-worker then no longer
-# writes users/{uid} for an accepted web pixel. No gateway route: it is not in gateway_contract.
+# quota-reserver with an ID token of its own service account (the command-worker too for a Discord
+# pixel, ADR-0018); the draw shards never write users/{uid}. No gateway route: not in gateway_contract.
 locals {
   quota_reserver_url = "https://quota-reserver-${data.google_project.current.number}.${var.region}.run.app"
 }

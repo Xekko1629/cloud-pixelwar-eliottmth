@@ -6,7 +6,7 @@ export type ResultTopics = Partial<Record<DrawResultEvent['type'], string>>;
 
 /**
  * Result of a Discord pixel, on pixel-processed or pixel-rejected (ADR-0018): the topics the
- * discord-notifier reads, as the draw-worker publishes them. A missing topic fails (503) so
+ * discord-notifier reads. A missing topic fails (503) so
  * that Pub/Sub keeps the pixel; a web pixel has no result.
  */
 export function createResultPublisher(projectId: string, names: ResultTopics, client?: PubSub): PublishResult {

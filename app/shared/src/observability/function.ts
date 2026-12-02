@@ -8,7 +8,7 @@ import type { Severity } from './logger';
 
 type Runtime = ReturnType<typeof createObservability>;
 type Carrier = { correlation_id: string; traceparent: string };
-type Service = 'discord-proxy' | 'web-proxy' | 'tile-reader' | 'command-worker' | 'draw-worker' | 'discord-notifier' | 'admin-worker' | 'render-worker'
+type Service = 'discord-proxy' | 'web-proxy' | 'tile-reader' | 'command-worker' | 'discord-notifier' | 'admin-worker' | 'render-worker'
   | 'snapshot-worker' | 'snapshot-notifier' | 'draw-shard';
 export interface FunctionOperation {
   attributes(): Carrier;
@@ -58,7 +58,7 @@ function lazyRuntime(service: Service, write: (line: string) => void, getRuntime
 }
 
 /**
- * Draw results observed in batches (draw-shard, ADR-0018): the same metrics as a draw-worker
+ * Draw results observed in batches (draw-shard, ADR-0018): the same metrics as a per-message
  * result (pixelwar.draw.result_pixels, pixelwar.draw.result_age), without a span nor an export
  * per message. flush() exports the metrics at most every 10 s (flushRequest), after a batch,
  * while its requests still hold the CPU.

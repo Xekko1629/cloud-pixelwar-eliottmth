@@ -1,5 +1,7 @@
 # Écriture transactionnelle des dessins
 
+> **Historique.** Ce document décrit la transaction DATA-02 du `draw-worker`, supprimée avec lui. Depuis le 02/12/2026, le `draw-worker`, le topic `pixel-draw` et les documents `processed_events` sont remplacés par les `draw-shard-<i>` et le topic `pixel-draw-web` : voir [ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md) et `app/functions/draw-shard/README.md`.
+
 ## Responsabilité
 
 `@pixelwar/shared/drawing` expose un moteur Node.js appelé par le futur

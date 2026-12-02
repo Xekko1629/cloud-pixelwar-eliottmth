@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { webDrawEvents } from '../../web-proxy/src/request';
-import { drawNow, discordDrawEvent, webDrawEvent } from '../../../testing/draw-worker-fixtures';
+import { drawNow, discordDrawEvent, webDrawEvent } from '../../../testing/draw-fixtures';
 import { testApplication } from '../../../testing/discord-proxy-fixtures';
 import { InvalidShardMessage, parseShardPush } from './message';
 

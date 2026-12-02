@@ -4,17 +4,14 @@ import { MAX_DRAW_SHARDS, drawShardOf } from '@pixelwar/shared/grid';
 import { webDrawEvents, type WebDrawEvent } from '../../../functions/web-proxy/src/request';
 import type { RunRecord, StrokeOutcome } from './send';
 
-// Multi-account load of the draw-worker (docs/draw-throughput.md): synthetic web pixels
-// published straight on pixel-draw, as the web-proxy would after its quota reservation.
-// The web-proxy, the OAuth session and the quota-reserver are bypassed: this measures the
-// draw-worker and Firestore only. Dev only, run by a person with their own gcloud identity.
+// Multi-account load of the draw shards (docs/draw-throughput.md, ADR-0018): synthetic web
+// pixels published straight on pixel-draw-web with their `shard`, as the web-proxy would after
+// its quota reservation. The web-proxy, the OAuth session and the quota-reserver are bypassed:
+// this measures the shards and Firestore only. Dev only, run by a person with their own gcloud identity.
 
 /** The only project this tool publishes to: never prd. */
 export const LOAD_PROJECT = 'cloud-pixelwar-dev';
-export const LOAD_TOPIC = 'pixel-draw';
-/** pixel-draw-web: the draw-shards experiment (one owner per zone, web pixels only). */
-export const LOAD_TOPICS = ['pixel-draw', 'pixel-draw-web'] as const;
-export type LoadTopic = typeof LOAD_TOPICS[number];
+export const LOAD_TOPIC = 'pixel-draw-web';
 export const MAX_ACCOUNTS = 100_000;
 /** All accounts together: the events are built in memory (about 80 MB) and their ids saved in the run file. */
 export const MAX_TOTAL_PIXELS = 200_000;
@@ -39,10 +36,8 @@ export interface PublishSettings {
   y: number;
   /** Distance between two accounts' zones, in pixels (64: one tile each). */
   spread: number;
-  /** Default pixel-draw. */
-  topic?: LoadTopic;
-  /** pixel-draw-web only (required there): the shard count, for the `shard` attribute. */
-  shards?: number;
+  /** draw_shard_count of the environment, for the `shard` attribute. */
+  shards: number;
 }
 
 export function validatePublishSettings(settings: PublishSettings): void {
@@ -54,10 +49,7 @@ export function validatePublishSettings(settings: PublishSettings): void {
   if (!bounded(settings.rate, 1, MAX_RATE)) throw new Error(`--rate must be between 1 and ${MAX_RATE}.`);
   if (!bounded(settings.spread, ROW, 100_000)) throw new Error(`--spread must be between ${ROW} and 100000.`);
   if (!Number.isSafeInteger(settings.x) || !Number.isSafeInteger(settings.y)) throw new Error('--x and --y must be integers.');
-  if (settings.topic !== undefined && !LOAD_TOPICS.includes(settings.topic)) throw new Error(`--topic must be one of ${LOAD_TOPICS.join(', ')}.`);
-  if (settings.topic === 'pixel-draw-web' ? !bounded(settings.shards ?? Number.NaN, 1, MAX_DRAW_SHARDS) : settings.shards !== undefined) {
-    throw new Error(`--shards (1 to ${MAX_DRAW_SHARDS}) is required with --topic pixel-draw-web, and only there.`);
-  }
+  if (!bounded(settings.shards, 1, MAX_DRAW_SHARDS)) throw new Error(`--shards must be between 1 and ${MAX_DRAW_SHARDS}.`);
 }
 
 export const loadUid = (account: number) => `${LOAD_UID_PREFIX}${pad(account)}`;
@@ -88,18 +80,17 @@ export const newTraceparent = () => `00-${randomBytes(16).toString('hex')}-${ran
 
 export type PublishOne = (event: WebDrawEvent, attributes: Record<string, string>) => Promise<unknown>;
 
-export function createLoadPublisher(project: string, client?: PubSub, topicName: LoadTopic = LOAD_TOPIC, shards?: number): PublishOne {
+export function createLoadPublisher(project: string, shards: number, client?: PubSub): PublishOne {
   if (project !== LOAD_PROJECT) throw new Error(`--project must be ${LOAD_PROJECT}.`);
-  if (!LOAD_TOPICS.includes(topicName)) throw new Error(`--topic must be one of ${LOAD_TOPICS.join(', ')}.`);
-  const topic = (client ?? new PubSub({ projectId: project })).topic(topicName, {
+  const topic = (client ?? new PubSub({ projectId: project })).topic(LOAD_TOPIC, {
     batching: { maxMessages: 100, maxMilliseconds: 10 },
   });
-  // As the web-proxy does for pixel-draw-web: the subscriptions of the shards filter on it.
+  // As the web-proxy does: the subscriptions of the shards filter on `shard`.
   return (event, attributes) => {
     const [pixel] = event.payload.pixels;
     return topic.publishMessage({
       data: Buffer.from(JSON.stringify(event)),
-      attributes: shards ? { ...attributes, shard: String(drawShardOf(pixel.x, pixel.y, shards)) } : attributes,
+      attributes: { ...attributes, shard: String(drawShardOf(pixel.x, pixel.y, shards)) },
     });
   };
 }

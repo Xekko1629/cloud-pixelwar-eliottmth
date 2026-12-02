@@ -2,7 +2,7 @@ import { canonicalEventId } from '@pixelwar/shared/grid';
 import { stableId, type DrawCommand } from '@pixelwar/shared/drawing';
 import type { DiscordContext } from '@pixelwar/shared/events';
 
-/** As the draw-worker: a Discord interaction token makes a pixel event up to a few KiB. */
+/** A Discord interaction token makes a pixel event up to a few KiB. */
 export const MAX_PUSH_BYTES = 128 * 1024;
 export type InvalidReason = 'invalid_envelope' | 'invalid_data' | 'invalid_event' | 'invalid_notification' | 'invalid_attributes';
 export class InvalidShardMessage extends Error {
@@ -15,7 +15,7 @@ const snowflake = (value: unknown): value is string =>
 /**
  * Push of the draw shards' topic: ONE pixel (ADR-0014), web or Discord (ADR-0018), the event the
  * web-proxy and the command-worker publish, plus the optional `shard` attribute. A Discord pixel
- * carries its interaction context, checked exactly as the draw-worker does, for its result.
+ * carries its interaction context, checked here, for its result.
  * Coordinates, palette and author are validated by prepareDraw, as in DATA-02.
  */
 export function parseShardPush(body: unknown, subscription: string, applicationId?: string) {

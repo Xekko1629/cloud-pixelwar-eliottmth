@@ -6,7 +6,7 @@ import { getTestServer } from '@google-cloud/functions-framework/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DrawProcessingError, drawShardOf, resultEventId, type DrawResult, type ShardBatchEvent, type ShardWriter } from '@pixelwar/shared/drawing';
 import type { DrawResultEvent } from '@pixelwar/shared/events';
-import { discordDrawEvent, webDrawEvent } from '../../../testing/draw-worker-fixtures';
+import { discordDrawEvent, webDrawEvent } from '../../../testing/draw-fixtures';
 import { testApplication } from '../../../testing/discord-proxy-fixtures';
 import { batchLogger, createDrawShardHandler, lazySubmit, shardFromEnv } from './index';
 

@@ -1,6 +1,7 @@
 # ADR-0014 · Dessin : un événement Pub/Sub par pixel
 
 - **Statut** : Proposé
+- **Suite** : depuis le 02/12/2026, le `draw-worker` et son commit groupé sont remplacés par les lots des `draw-shard-<i>` ([ADR-0018](0018-draw-shards-proprietaire-par-region.md)). Un événement reste un pixel.
 - **Date** : 2026-11-20
 - **Tickets** : DRAW-01 (#58), DRAW-02 (#46), DATA-02 (#41), DATA-03 (#42), WEB-05 (#71), BOT-04 (#51), DRAW-05 (#64), OBS-05a (#77). Modifie la partie « Écriture » d'[ADR-0007](0007-modele-donnees-grille.md) et l'unité des deltas d'[ADR-0003](0003-temps-reel-listeners-firestore.md).
 - **Références** : Sujet §3.4 · C07 §3.6 · C08 §8 · séance du 20/11/2026 (frontend) · [Contention des transactions Firestore](https://firebase.google.com/docs/firestore/transaction-data-contention) · [Batching du client Pub/Sub](https://cloud.google.com/pubsub/docs/batch-messaging)

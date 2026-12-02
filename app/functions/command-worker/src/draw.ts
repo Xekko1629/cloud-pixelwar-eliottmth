@@ -1,7 +1,7 @@
 import type { DrawResult } from '@pixelwar/shared/drawing';
 import { resultEvent } from '@pixelwar/shared/drawing/result';
 import type { DrawResultEvent, RoutedDiscordEvent } from '@pixelwar/shared/events';
-import { MAX_DRAW_SHARDS, drawShardOf } from '@pixelwar/shared/grid';
+import { drawShardOf } from '@pixelwar/shared/grid';
 import type { ReserveQuota } from './quota';
 
 export type DiscordDraw = Extract<RoutedDiscordEvent, { type: 'pixel-draw' }>;
@@ -16,18 +16,12 @@ export type ShardedDraw =
   | { type: 'publish'; shard: string }
   | { type: 'rejected'; event: DrawResultEvent; result: DrawResult };
 
-/** DRAW_SHARDS of the environment: the shard count, or none (the draw-worker path). */
-export function shardCount(value: string | undefined): number | undefined {
-  if (value === undefined || !/^[1-9][0-9]?$/.test(value) || Number(value) > MAX_DRAW_SHARDS) return undefined;
-  return Number(value);
-}
-
 /**
  * A Discord pixel for the draw shards (ADR-0018): the shards never write users/{uid}, so its
  * quota is reserved here first, as the web-proxy does for the web (ADR-0017). The reservation id
  * is the command's event id: a redelivery gets the stored answer without counting again.
  * Granted: published with the attribute `shard`. Refused: answered at once with the
- * pixel-rejected result the draw-worker would have published (rate_limit or paused); the
+ * pixel-rejected result a shard would publish (rate_limit or paused); the
  * quota-reserver already wrote users/{uid}.last_rejection.
  */
 export async function shardedDraw(event: DiscordDraw, settings: ShardedDrawSettings): Promise<ShardedDraw> {

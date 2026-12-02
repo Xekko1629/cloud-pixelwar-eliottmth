@@ -17,7 +17,7 @@ export const resultEventId = (commandId: string): string => stableId('pixelwar:d
 
 /**
  * pixel-processed / pixel-rejected event of one command (ARCH-03), as the discord-notifier
- * validates it: published by the draw-worker and, for Discord pixels, by the draw shards.
+ * validates it: published by the draw shards for Discord pixels, and by the command-worker for a quota refusal.
  */
 export function resultEvent(result: DrawResult, command: DrawCommand, correlationId: string, discord?: DiscordContext): DrawResultEvent {
   return {

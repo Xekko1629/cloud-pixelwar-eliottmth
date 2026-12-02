@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { http } from '@google-cloud/functions-framework';
 import { getTestServer } from '@google-cloud/functions-framework/testing';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
-import { commandFixture, commandPush, commandSubscription, noAdmins } from '../../../testing/command-worker-fixtures';
+import { commandFixture, commandPush, commandSubscription, grantingShards, noAdmins } from '../../../testing/command-worker-fixtures';
 import { testApplication } from '../../../testing/discord-proxy-fixtures';
 import { createCommandWorkerHandler } from './index';
 
@@ -14,7 +14,7 @@ const publish = vi.fn().mockResolvedValue('confirmed');
 const write = vi.fn();
 beforeAll(async () => {
   http('command-worker-http-test', createCommandWorkerHandler({
-    applicationId: testApplication, subscription: commandSubscription, permissions: noAdmins, publish, write,
+    applicationId: testApplication, subscription: commandSubscription, permissions: noAdmins, publish, write, draw: grantingShards(),
   }));
   server = getTestServer('command-worker-http-test');
   server.listen(0, '127.0.0.1'); await once(server, 'listening');

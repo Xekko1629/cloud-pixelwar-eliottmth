@@ -6,7 +6,7 @@ vi.mock('@google-cloud/pubsub', () => ({ PubSub: class {
   topic(...args: unknown[]) { mocks.topic(...args); return { publishMessage: mocks.publishMessage }; }
 } }));
 import { resultEvent, shardResult } from '@pixelwar/shared/drawing';
-import { discordDrawEvent } from '../../../testing/draw-worker-fixtures';
+import { discordDrawEvent } from '../../../testing/draw-fixtures';
 import { createResultPublisher } from './publisher';
 
 beforeEach(() => { vi.clearAllMocks(); mocks.publishMessage.mockResolvedValue('confirmed'); });

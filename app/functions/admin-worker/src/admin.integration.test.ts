@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from '@google-cloud/firestore';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDrawProcessor, type DrawCommand } from '@pixelwar/shared/drawing';
+import type { DrawCommand } from '@pixelwar/shared/drawing';
+import { shardDraw } from '../../../testing/shard-draw';
 import { testProjectId } from '../../../testing/emulator-environment';
 import { createAdminProcessor } from './admin';
 import { purgeOldVersions } from './purge';
@@ -13,7 +14,7 @@ const roots: string[] = [];
 let root: string;
 const USER = '623456789012345678';
 const admin = () => createAdminProcessor(db, { root, now: () => now });
-const draw = (pixels: DrawCommand['pixels'], uid = USER) => createDrawProcessor(db, { root, now: () => now })({
+const draw = (pixels: DrawCommand['pixels'], uid = USER) => shardDraw(db, { root, now: () => now }, {
   event_id: randomUUID(), occurred_at: new Date(now - 1000).toISOString(), source: 'web', author: { uid, name: 'Eliott' }, pixels,
 });
 const config = async () => (await db.doc(`${root}/config/global`).get()).data()!;
@@ -67,8 +68,9 @@ describe('admin commands on the Firestore emulator', () => {
     await draw([{ x: 1, y: 1, color: 2 }, { x: 2, y: 1, color: 2 }]);
     await admin()(randomUUID(), { subcommand: 'ratelimit', user: USER, limit: 3 }, 'admin');
     expect((await db.doc(`${root}/users/${USER}`).get()).get('used_pixels')).toBe(2);
-    expect(await draw([{ x: 3, y: 1, color: 2 }, { x: 4, y: 1, color: 2 }])).toMatchObject({ type: 'pixel-rejected', reason: 'rate_limit' });
-    expect(await draw([{ x: 3, y: 1, color: 2 }])).toMatchObject({ type: 'pixel-processed' });
+    // ADR-0017: the quota-reserver grants the start of a stroke that exceeds the remaining quota.
+    expect(await draw([{ x: 3, y: 1, color: 2 }, { x: 4, y: 1, color: 2 }])).toMatchObject({ type: 'pixel-processed', applied_pixels: 1 });
+    expect(await draw([{ x: 4, y: 1, color: 2 }])).toMatchObject({ type: 'pixel-rejected', reason: 'rate_limit' });
     await admin()(randomUUID(), { subcommand: 'ratelimit', user: USER, limit: 0 }, 'admin');
     expect(await draw([{ x: 9, y: 9, color: 2 }])).toMatchObject({ type: 'pixel-rejected', reason: 'rate_limit' });
     expect(await draw([{ x: 9, y: 9, color: 2 }], '723456789012345678')).toMatchObject({ type: 'pixel-processed' });

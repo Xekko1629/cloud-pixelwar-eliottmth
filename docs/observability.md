@@ -238,13 +238,13 @@ Les tests locaux ne prouvent pas la réception par GCP ni les droits runtime.
 
 ## Instrumentation des fonctions du parcours draw
 
-`discord-proxy`, `command-worker`, `draw-worker` et `discord-notifier` utilisent
+`discord-proxy`, `command-worker` et `discord-notifier` utilisent
 `@pixelwar/shared/observability/function`. Une instance SDK est initialisée
 paresseusement et réutilisée par processus. Les sondes hello et diagnostic
 restent distinctes ; le lecteur de diagnostic accepte les flags W3C `00` et `01`.
 
 ```ts
-const telemetry = createFunctionTelemetry('draw-worker', { writeLog: write });
+const telemetry = createFunctionTelemetry('command-worker', { writeLog: write });
 await telemetry.message('pixel-draw', validatedAttributes, async (operation) => {
   operation.source(command.source);
   const result = await processDraw(command);
@@ -425,7 +425,9 @@ Accès, mise en service, coût et diagnostic d'un panneau vide : [infra/grafana]
 - **Noms** : les métriques OTLP gardent leurs points et se citent entre accolades,
   `{"pixelwar.draw.result_age_count"}`.
 - **429 « no available instance »** : absents de `run.googleapis.com/request_count`. Le panneau
-  Erreurs les lit dans les livraisons refusées de l'abonnement Pub/Sub `draw-worker`.
+  Erreurs les lit dans les livraisons refusées des abonnements Pub/Sub `draw-shard-<i>`
+  (et `draw-worker` pour l'historique). Les `draw-shard-<i>` émettent les métriques
+  `pixelwar.draw.result_*` par lot (`createResultMetrics`, ADR-0018).
 - **Alertes** : dans Cloud Monitoring, pas dans Grafana.
 
 ## Sources (consultées le 29 octobre 2026)

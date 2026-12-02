@@ -64,11 +64,17 @@ callback `/discord/interactions` lorsqu'elle est activée.
 ### Parcours `/draw` (dev et prd)
 
 `discord-proxy.tf`, `discord-command.tf` et `draw-path.tf` déclarent le proxy, le
-`command-worker`, le `draw-worker`, le `discord-notifier`, leurs topics et leurs
+`command-worker`, le `discord-notifier`, leurs topics et leurs
 abonnements push. Chaque abonnement passe par le module
 [`push-subscription`](modules/push-subscription) : push OIDC avec l'invoker dédié
 du worker, retry de 10 à 60 s, DLQ et abonnement d'inspection, 7 jours de rétention.
 `config/global` est créé une fois dans `firestore.tf`.
+
+`draw-shards.tf` déclare l'écriture des pixels (ADR-0018) : le topic `pixel-draw-web`,
+`draw_shard_count` services `draw-shard-<i>` (une instance chacun) et leurs abonnements
+filtrés sur l'attribut `shard`. Ils existent avec la livraison et l'API web, dont le
+`quota-reserver` compte les pixels web et Discord. 8 shards en dev, 16 en prd. Changer
+`draw_shard_count` déplace des régions et recrée des abonnements : file vide d'abord.
 
 - `enable_discord_pipeline=true` crée fonctions et topics.
 - `enable_discord_delivery=true` crée les abonnements et les droits de l'agent Pub/Sub.
@@ -106,7 +112,8 @@ ou la livraison supprimerait les abonnements et leurs messages. Voir
 ses index composites (flux de deltas par région et global, tuiles d'une région),
 les exemptions d'indexation des champs binaires et maps (`colors`, `pixels`) et
 les politiques TTL sur `expire_at` des collections `deltas` et
-`processed_events`. Les documents `users/{uid}` n'expirent pas : ils portent le
+`processed_events` (gardée tant que les derniers documents du `draw-worker` supprimé
+n'ont pas expiré, 15 jours). Les documents `users/{uid}` n'expirent pas : ils portent le
 quota et le dernier rejet.
 
 - Les fonctions passent par IAM : chaque compte d'exécution reçoit

@@ -2,21 +2,21 @@ import type { PubSub } from '@google-cloud/pubsub';
 import { describe, expect, it, vi } from 'vitest';
 import { drawShardOf, tileId } from '@pixelwar/shared/grid';
 import { webDrawEvents } from '../../../functions/web-proxy/src/request';
-import { parseDrawPush } from '../../../functions/draw-worker/src/message';
+import { parseShardPush } from '../../../functions/draw-shard/src/message';
 import {
   LOAD_PROJECT, accountStrokes, createLoadPublisher, interleave, loadUid, newTraceparent, publishAccounts,
   validatePublishSettings, type PublishSettings,
 } from './publish';
 
-const settings: PublishSettings = { project: LOAD_PROJECT, accounts: 4, pixels: 30, rate: 20, x: 1000, y: 2000, spread: 64 };
-const subscription = 'projects/cloud-pixelwar-dev/subscriptions/draw-worker';
+const settings: PublishSettings = { project: LOAD_PROJECT, accounts: 4, pixels: 30, rate: 20, x: 1000, y: 2000, spread: 64, shards: 4 };
+const subscription = 'projects/cloud-pixelwar-dev/subscriptions/draw-shard-0';
 
 describe('multi-account load', () => {
   it('refuses any other project, and out-of-range settings', () => {
     expect(() => validatePublishSettings(settings)).not.toThrow();
     for (const project of ['cloud-pixelwar-prd', 'demo-pixelwar-test', '']) {
       expect(() => validatePublishSettings({ ...settings, project })).toThrow('--project must be cloud-pixelwar-dev.');
-      expect(() => createLoadPublisher(project, {} as PubSub)).toThrow('--project');
+      expect(() => createLoadPublisher(project, 4, {} as PubSub)).toThrow('--project');
     }
     expect(() => validatePublishSettings({ ...settings, accounts: 100_001, pixels: 1 })).toThrow('--accounts must be');
     expect(() => validatePublishSettings({ ...settings, accounts: 100_000, pixels: 2 })).not.toThrow();
@@ -25,9 +25,10 @@ describe('multi-account load', () => {
     expect(() => validatePublishSettings({ ...settings, rate: 2001 })).toThrow('--rate');
     expect(() => validatePublishSettings({ ...settings, spread: 19 })).toThrow('--spread');
     expect(() => validatePublishSettings({ ...settings, x: 1.5 })).toThrow('--x');
+    for (const shards of [0, 65, 1.5]) expect(() => validatePublishSettings({ ...settings, shards })).toThrow('--shards');
   });
 
-  it('builds events that the draw-worker accepts, one synthetic account each', () => {
+  it('builds events that the draw shards accept, one synthetic account each', () => {
     const strokes = accountStrokes(settings, Date.parse('2026-11-29T10:00:00.000Z'));
     expect(strokes.map((s) => s.events[0].actor)).toEqual([1, 2, 3, 4].map((n) => ({ uid: `90000000000000000${n}`, name: `load-00000${n}` })));
     for (const stroke of strokes) {
@@ -40,7 +41,7 @@ describe('multi-account load', () => {
           },
         };
         // The worker's own parser: the load uses the same contract as the web-proxy.
-        expect(parseDrawPush(push, subscription).command).toMatchObject({ source: 'web', author: stroke.events[0].actor });
+        expect(parseShardPush(push, subscription).command).toMatchObject({ source: 'web', author: stroke.events[0].actor });
       }
     }
   });
@@ -84,22 +85,16 @@ describe('multi-account load', () => {
     expect(JSON.stringify(record)).not.toContain('secret-looking');
   });
 
-  it('publishes on pixel-draw of the dev project only', async () => {
+  it('publishes on pixel-draw-web of the dev project only, with the shard of the pixel region', async () => {
     const publishMessage = vi.fn(async () => 'id');
     const topic = vi.fn(() => ({ publishMessage }));
-    const publish = createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub);
-    const [event] = accountStrokes(settings, 0)[0].events;
-    await publish(event, { correlation_id: event.correlation_id, traceparent: 'tp' });
-    expect(topic).toHaveBeenCalledWith('pixel-draw', expect.anything());
-    createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-draw-web');
-    expect(topic).toHaveBeenLastCalledWith('pixel-draw-web', expect.anything());
-    expect(() => createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-processed' as never)).toThrow('--topic');
-    // pixel-draw-web: the shard of the pixel region, as the web-proxy computes it.
-    const sharded = createLoadPublisher(LOAD_PROJECT, { topic } as unknown as PubSub, 'pixel-draw-web', 4);
+    const publish = createLoadPublisher(LOAD_PROJECT, 4, { topic } as unknown as PubSub);
     const far = webDrawEvents([{ x: 5000, y: 7000, color: 2 }], { uid: '900000000000000001', name: 'load' }, 0).events[0];
-    await sharded(far, { correlation_id: far.correlation_id, traceparent: 't' });
-    const calls = publishMessage.mock.calls as unknown as [{ attributes: Record<string, string> }][];
-    expect(calls.at(-1)![0].attributes).toEqual({ correlation_id: far.correlation_id, traceparent: 't', shard: String(drawShardOf(5000, 7000, 4)) });
-    expect(publishMessage).toHaveBeenCalledWith({ data: Buffer.from(JSON.stringify(event)), attributes: { correlation_id: event.correlation_id, traceparent: 'tp' } });
+    await publish(far, { correlation_id: far.correlation_id, traceparent: 't' });
+    expect(topic).toHaveBeenCalledWith('pixel-draw-web', expect.anything());
+    expect(publishMessage).toHaveBeenCalledWith({
+      data: Buffer.from(JSON.stringify(far)),
+      attributes: { correlation_id: far.correlation_id, traceparent: 't', shard: String(drawShardOf(5000, 7000, 4)) },
+    });
   });
 });

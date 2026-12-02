@@ -2,7 +2,7 @@
 
 Ce catalogue décrit les messages échangés sur Pub/Sub entre les proxies, les workers et les sources externes (Cloud Storage, Cloud Scheduler). Le choix du broker Pub/Sub en push authentifié par OIDC est décrit dans [ADR-0002](adr/0002-broker-pubsub-push.md). Les workers sont des Cloud Run functions à ingress interne ([ADR-0008](adr/0008-compute-cloud-run-functions.md)).
 
-Le topic `discord-command` (v1) est le premier contrat implémenté : `discord-proxy` le produit, `command-worker` le consomme (`app/functions/`). Les topics du parcours `/draw` sont ensuite implémentés par `command-worker` (BOT-04), `draw-worker` (DRAW-02) et `discord-notifier` (BOT-05) : `pixel-draw`, `pixel-processed`, `pixel-rejected`, ainsi que `render-requested`, `snapshot-requested`, `admin-requested` et `command-rejected` côté producteur. Les types partagés sont dans `app/shared/src/events/`. Les autres topics sont fixés ici avant leur implémentation. Les points que les sources ne tranchent pas sont marqués **À valider** et repris dans la section 9.
+Le topic `discord-command` (v1) est le premier contrat implémenté : `discord-proxy` le produit, `command-worker` le consomme (`app/functions/`). Les topics du parcours `/draw` sont ensuite implémentés par `command-worker` (BOT-04), les `draw-shard-<i>` ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md), qui remplacent le `draw-worker` de DRAW-02) et `discord-notifier` (BOT-05) : `pixel-draw-web` (événements de type `pixel-draw`), `pixel-processed`, `pixel-rejected`, ainsi que `render-requested`, `snapshot-requested`, `admin-requested` et `command-rejected` côté producteur. Les types partagés sont dans `app/shared/src/events/`. Les autres topics sont fixés ici avant leur implémentation. Les points que les sources ne tranchent pas sont marqués **À valider** et repris dans la section 9.
 
 Dans les tableaux, la colonne « Origine » indique la source du point : un ADR, un ticket (`#n`), un fichier du dépôt, ou « Proposition » (à valider).
 
@@ -15,7 +15,7 @@ Chaque message métier porte l'enveloppe suivante, sérialisée en JSON UTF-8. E
 | `schema_version` | entier | oui | `1` | `app/functions/discord-proxy/src/event.ts` | Version de l'enveloppe et du `payload`. Un consommateur refuse une version qu'il ne connaît pas. |
 | `type` | string | oui, sauf `discord-command` | Nom du topic de publication (`pixel-draw`, `pixel-processed`, etc.) | `app/shared/src/events/` | Permet au consommateur de refuser un message publié sur le mauvais topic, et au `discord-notifier` de vérifier que l'abonnement reçu correspond au type. Absent de `discord-command` v1, dont le contrat est figé par le proxy. |
 | `event_id` | string | oui | UUID canonique en minuscules, non nul | `app/shared/src/grid/event-order.ts` ; `event.ts` | Identifiant unique de l'événement, clé de déduplication (DATA-02). Pour `discord-command`, il est dérivé de l'interaction : UUID de forme v8 tiré du SHA-256 de `pixelwar:discord-command:v1:<application_id>:<interaction_id>`. Il est donc identique d'une livraison à l'autre. |
-| `correlation_id` | string | oui | `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$` ; UUID canonique en minuscules pour `pixel-draw`, `pixel-processed` et `pixel-rejected` | `app/shared/src/observability/context.ts` ; `draw-worker` et `discord-notifier` (`message.ts`) | Relie logs, spans et messages d'une même action (BOT-09, OBS-03). Généré par le proxy, jamais repris d'un client (`docs/observability.md`), puis recopié tel quel par chaque worker. Pour `discord-command`, égal à `event_id`. |
+| `correlation_id` | string | oui | `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$` ; UUID canonique en minuscules pour `pixel-draw`, `pixel-processed` et `pixel-rejected` | `app/shared/src/observability/context.ts` ; `draw-shard` et `discord-notifier` (`message.ts`) | Relie logs, spans et messages d'une même action (BOT-09, OBS-03). Généré par le proxy, jamais repris d'un client (`docs/observability.md`), puis recopié tel quel par chaque worker. Pour `discord-command`, égal à `event_id`. |
 | `occurred_at` | string | oui | ISO 8601 UTC avec millisecondes : `AAAA-MM-JJTHH:MM:SS.mmmZ` | `event-order.ts` ; `event.ts` | Date de création de l'événement. Sert à la latence de bout en bout et à la règle last-write-wins (ADR-0002). Pour `discord-command`, c'est la date encodée dans l'id d'interaction Discord (snowflake). Voir la section 9 pour les événements système. |
 | `source` | string | oui | `discord` ou `web` | ticket #28 | Origine de l'action. Les événements système (Cloud Scheduler, Cloud Storage) n'ont pas de valeur ici : **À valider**. |
 | `actor` | object | oui | `discord-command` et `admin-requested` : `{ "uid": string, "name": string, "roles": string[] }` ; autres topics : `{ "uid": string, "name": string }` | `event.ts` ; `app/shared/src/events/` ; `uid` = id Discord (ADR-0012) | Auteur de l'action. `uid` est l'id Discord, `name` le pseudo au moment de l'action (repris dans les métadonnées de pixel, ADR-0007). `roles` (ids des rôles Discord, triés et sans doublon) ne sert qu'à l'autorisation faite par le `command-worker` : il n'est pas propagé en aval. Le `web-proxy` (DRAW-01) publie donc un `actor` sans `roles`. |
@@ -58,10 +58,9 @@ Les autres champs (`event_id`, `occurred_at`, `source`, `actor`, `payload`) ne v
 | Topic | Producteur(s) | Consommateur(s) (abonnement) | Ticket(s) |
 |---|---|---|---|
 | `discord-command` | `discord-proxy` (après réponse différée `type: 5`) | `command-worker` | BOT-03, BOT-04 |
-| `pixel-draw` | `web-proxy` (`POST /api/pixels`, un message par pixel accordé de la requête, [ADR-0014](adr/0014-un-evenement-par-pixel.md), [ADR-0017](adr/0017-quota-reserve-avant-publication.md)) ; `command-worker` pour `/draw` (`source = discord`) | `draw-worker` | DRAW-01, DRAW-02, BOT-04 |
-| `pixel-processed` | `draw-worker`, un message par `pixel-draw` ; `draw-shard-<i>` pour un pixel Discord ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)) | `discord-notifier` (acquitte sans action les résultats `source = web`) | DRAW-02, BOT-05 |
-| `pixel-rejected` | `draw-worker`, un message par `pixel-draw` ; `draw-shard-<i>` pour un pixel Discord ; `command-worker` quand le `quota-reserver` refuse un pixel Discord (ADR-0018) | `discord-notifier` | DRAW-02, BOT-05 |
-| `pixel-draw-web` | Avec `enable_draw_shards` (dev) : `web-proxy` et `command-worker` (`/draw`), même contrat que `pixel-draw` plus l'attribut `shard` | `draw-shard-<i>`, abonnement filtré `attributes.shard = "<i>"` | DRAW-05 (ADR-0018) |
+| `pixel-draw-web` | Événements `pixel-draw` (section 3.2) avec l'attribut `shard` : `web-proxy` (`POST /api/pixels`, un message par pixel accordé de la requête, [ADR-0014](adr/0014-un-evenement-par-pixel.md), [ADR-0017](adr/0017-quota-reserve-avant-publication.md)) ; `command-worker` pour `/draw` (`source = discord`), après la réservation de son quota | `draw-shard-<i>`, abonnement filtré `attributes.shard = "<i>"` ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)) | DRAW-01, DRAW-05, BOT-04 |
+| `pixel-processed` | `draw-shard-<i>`, un message par pixel Discord écrit ou ignoré | `discord-notifier` | DRAW-05, BOT-05 |
+| `pixel-rejected` | `draw-shard-<i>` pour un pixel Discord refusé (pause, hors grille, trop vieux, tuile pleine) ; `command-worker` quand le `quota-reserver` refuse un pixel Discord | `discord-notifier` | DRAW-05, BOT-05 |
 | `command-rejected` | `command-worker` (`/admin` ou `/snapshot` non autorisé) | `discord-notifier` (réponse du refus) | BOT-04, BOT-08 |
 | `admin-requested` | `command-worker` (`/admin`, après autorisation) | `admin-worker` | BOT-04, BOT-08, DATA-04 |
 | `render-requested` | `command-worker` (`/get`) | `render-worker` | BOT-04, BOT-06 |
@@ -69,7 +68,7 @@ Les autres champs (`event_id`, `occurred_at`, `source`, `actor`, `payload`) ne v
 | `snapshot-ready` | Cloud Storage : notification `OBJECT_FINALIZE` du bucket `snapshots` (message natif, sans enveloppe, section 5) | `snapshot-notifier` | SRV-07, BOT-07b |
 | `overview-tick` | Cloud Scheduler, chaque minute (message natif, section 6) | `overview-worker` | SRV-05, DATA-05c |
 
-Un pixel posé sur le web n'est pas notifié par `pixel-rejected` : le dernier rejet et sa raison sont reportés dans `users/{uid}`, que le navigateur lit par `GET /api/state` au chargement et après chaque trait (DRAW-04 ; ADR-0015). Le nom du champ (par exemple `last_rejection`) est une proposition. Le topic `pixel-rejected` ne sert donc qu'au `discord-notifier`.
+Le topic `pixel-draw` et le `draw-worker` ont été supprimés avec la bascule vers les shards (ADR-0018). Un pixel posé sur le web n'est pas notifié par `pixel-rejected` : le dernier rejet et sa raison sont reportés dans `users/{uid}`, que le navigateur lit par `GET /api/state` au chargement et après chaque trait (DRAW-04 ; ADR-0015). Le nom du champ (par exemple `last_rejection`) est une proposition. Le topic `pixel-rejected` ne sert donc qu'au `discord-notifier`.
 
 Les DLQ sont décrites en section 7.
 
@@ -117,21 +116,21 @@ Un message = un pixel ([ADR-0014](adr/0014-un-evenement-par-pixel.md), consigne 
 | `pixels[].x` | entier | oui | De -1 000 000 000 à 1 000 000 000 | ADR-0007 ; `COORDINATE_LIMIT` (`constants.ts`) |
 | `pixels[].y` | entier | oui | Idem `x` | Idem |
 | `pixels[].color` | entier | oui | De 1 à 16 : index dans la palette. `0` (non peint) est interdit. | ADR-0007 ; `assertColor` (`constants.ts`) |
-| `discord` | object | si `source = discord`, interdit sinon | `DiscordContext` de la section 3.1. **Contient le token d'interaction, secret.** | BOT-04 ; `draw-worker` (`message.ts`) |
+| `discord` | object | si `source = discord`, interdit sinon | `DiscordContext` de la section 3.1. **Contient le token d'interaction, secret.** | BOT-04 ; `draw-shard` (`message.ts`) |
 
 Identifiants :
 
-- Pour `source = discord`, le `command-worker` reprend l'`event_id`, le `correlation_id` et l'`occurred_at` du `discord-command`. Un `discord-command` relivré produit donc le même `pixel-draw`, que DATA-02 déduplique par `event_id`. Le `draw-worker` vérifie que l'`event_id` correspond bien à `discord.interaction_id`, et que `occurred_at` est la date du snowflake.
+- Pour `source = discord`, le `command-worker` reprend l'`event_id`, le `correlation_id` et l'`occurred_at` du `discord-command`. Un `discord-command` relivré produit donc le même `pixel-draw`, avec la même réservation de quota (`reservation_id` = `event_id`, comptée une fois) ; le shard l'ignore s'il est déjà écrit (règle last-write-wins). Le shard vérifie que l'`event_id` correspond bien à `discord.interaction_id`, et que `occurred_at` est la date du snowflake.
 - Pour `source = web`, le `web-proxy` (DRAW-01) reçoit de 1 à 500 pixels par requête et publie un message par pixel : un `event_id` neuf (UUID v4) par pixel, un `correlation_id` commun à toute la requête (le trait), et un `occurred_at` commun, à l'heure du proxy. Une requête renvoyée par le navigateur est donc un second trait, sans changement visuel mais comptée deux fois dans le quota (`docs/web-proxy.md`).
-- Pour `source = web`, le quota est **déjà réservé** par `quota-reserver` avant la publication ([ADR-0017](adr/0017-quota-reserve-avant-publication.md)) : seuls les pixels accordés sont publiés, et le `draw-worker` ne recompte pas leur quota. Il leur fait confiance parce que seul `web-proxy` peut publier des pixels web sur ce topic (IAM). Le schéma du message ne change pas.
+- Pour `source = web`, le quota est **déjà réservé** par `quota-reserver` avant la publication ([ADR-0017](adr/0017-quota-reserve-avant-publication.md)) : seuls les pixels accordés sont publiés, et le shard ne compte aucun quota. Il leur fait confiance parce que seuls `web-proxy` et `command-worker` peuvent publier sur ce topic (IAM). Pour `source = discord`, le `command-worker` réserve de la même façon le pixel de `/draw` (ADR-0018). Le schéma du message ne change pas.
 - Le `pixel-draw` issu de `/draw` contient exactement un pixel.
 
 Contraintes complémentaires :
 
 - Pas deux fois la même coordonnée dans une requête web : le `web-proxy` la refuse avec `400 duplicate_pixel`. Deux messages distincts peuvent en revanche viser la même coordonnée : la règle last-write-wins s'applique (section 8.1).
-- Le quota est évalué pixel par pixel (`pixel_count = 1`) : un trait plus long que le quota restant est accepté en partie, chaque pixel en trop recevant son propre `pixel-rejected` avec `rate_limit`. L'ordre de livraison n'étant pas garanti, les pixels acceptés ne sont pas forcément ceux du début du trait.
-- Le proxy valide les bornes fixes et la palette, et répond 400 sinon (DRAW-01). Il ne lit pas Firestore. Côté Discord, le `command-worker` fait la même validation. Le `draw-worker` laisse DATA-02 seul juge des coordonnées, de la palette et du lot : un pixel invalide qui arriverait malgré tout est un message invalide (`400`, puis DLQ), pas un rejet métier.
-- Le `canvas_version` n'est pas dans le payload : le worker le lit dans `config/global` au traitement, dans la transaction DATA-02 (ADR-0007 ; `docs/drawing-transactions.md`).
+- Le quota d'un trait est réservé en une fois : un trait plus long que le quota restant est accepté en partie (le début du trait), et seuls les pixels accordés sont publiés. Le refus est reporté dans `users/{uid}.last_rejection` ([ADR-0017](adr/0017-quota-reserve-avant-publication.md)).
+- Le proxy valide les bornes fixes et la palette, et répond 400 sinon (DRAW-01). Il ne lit pas Firestore. Côté Discord, le `command-worker` fait la même validation. Le shard revalide le pixel : un pixel invalide qui arriverait malgré tout est un message invalide (`400`, puis DLQ), pas un rejet métier.
+- Le `canvas_version` n'est pas dans le payload : le shard le lit dans `config/global` (cache de quelques secondes) au moment de son lot (ADR-0007 ; ADR-0018).
 
 ```json
 {
@@ -141,7 +140,7 @@ Contraintes complémentaires :
 
 ### 3.3 `pixel-processed` et `pixel-rejected`
 
-Les deux topics partagent le même `payload`, publié par le `draw-worker` après le commit de la transaction DATA-02 (`app/functions/draw-worker/src/result.ts`, type `DrawResultEvent`).
+Les deux topics partagent le même `payload` (`app/shared/src/drawing/result.ts`, type `DrawResultEvent`), publié pour un pixel Discord par son shard après le commit du lot, ou par le `command-worker` quand le quota est refusé (ADR-0018).
 
 | Champ | Type | Obligatoire | Contrainte | Origine |
 |---|---|---|---|---|
@@ -359,7 +358,7 @@ Convention appliquée par le module `infra/serverless/modules/push-subscription`
 | Abonnement | Topic | Worker (push) | Ticket |
 |---|---|---|---|
 | `command-worker` | `discord-command` | `command-worker` | BOT-04 |
-| `draw-worker` | `pixel-draw` | `draw-worker` | DRAW-02 |
+| `draw-shard-<i>` (un par shard, filtre `attributes.shard = "<i>"`) | `pixel-draw-web` | `draw-shard-<i>` | DRAW-05 (ADR-0018) |
 | `discord-notifier-processed` | `pixel-processed` | `discord-notifier` | BOT-05 |
 | `discord-notifier-rejected` | `pixel-rejected` | `discord-notifier` | BOT-05 |
 | `discord-notifier-command-rejected` | `command-rejected` | `discord-notifier` | BOT-08 |
@@ -379,10 +378,10 @@ Chaque abonnement pousse vers l'URL `run.app` de son worker, avec un service acc
 |---|---|---|
 | DLQ | Un topic de DLQ par abonnement | SRV-05 ; ADR-0002 |
 | Abonnement de debug sur la DLQ | Un par DLQ, pour inspecter et rejouer | SRV-05 |
-| Nombre de tentatives avant DLQ | `max_delivery_attempts = 5` par défaut, **20 pour `draw-worker`** : **valeur approximative**, pas une garantie d'un nombre exact d'exécutions. Le test de charge du 26/11 (1 trait de 500 pixels) a saturé les 2 instances du `draw-worker` et envoyé 1 pixel en DLQ après 5 tentatives ; le 27/11, à 56 instances, 1 961 pixels sont partis en DLQ après 10 (un `429` compte comme une livraison). Avec 20, le token Discord de 15 minutes peut expirer avant le résultat : le pixel est posé, la réponse Discord est sautée | SRV-05 ; ADR-0002 (« 5 par défaut ») ; #35 |
+| Nombre de tentatives avant DLQ | `max_delivery_attempts = 5` par défaut, **20 pour les `draw-shard-<i>`** : **valeur approximative**, pas une garantie d'un nombre exact d'exécutions. Les tests de charge du `draw-worker` (26 et 27/11) ont envoyé des pixels en DLQ après 5 puis 10 tentatives (un `429` compte comme une livraison), et les shards voient aussi des refus push avant leur conteneur (ADR-0018, limite n° 1). Avec 20, le token Discord de 15 minutes peut expirer avant le résultat : le pixel est posé, la réponse Discord est sautée | SRV-05 ; ADR-0002 (« 5 par défaut ») ; #35 |
 | Backoff | Exponentiel, de 10 s à 60 s pour tous les abonnements | SRV-05 ; ADR-0002 ; `modules/push-subscription` |
 | Rétention | Au moins 7 jours | SRV-05 ; `docs/rate-limits.md` (« rejeu Pub/Sub/DLQ (7 jours prévus) ») |
-| Délai d'acquittement | Supérieur au timeout du worker, 600 s au maximum en push : 60 s pour `command-worker` et le notifier, 330 s pour `draw-worker` | ADR-0002 ; #35 ; `docs/deploy-draw-path.md` |
+| Délai d'acquittement | Supérieur au timeout du worker, 600 s au maximum en push : 60 s pour `command-worker` et le notifier, 90 s pour les `draw-shard-<i>` (timeout de 60 s) | ADR-0002 ; #35 ; `docs/deploy-draw-path.md` |
 | Droits de l'agent Pub/Sub | `publisher` sur la DLQ, `subscriber` sur l'abonnement source | SRV-05 ; ADR-0002 |
 | Droits du créateur d'abonnement | `iam.serviceAccounts.actAs` sur le service account d'invocation | ADR-0002 ; #35 |
 
@@ -394,6 +393,7 @@ Chaque abonnement pousse vers l'URL `run.app` de son worker, avec un service acc
 | Âge du plus vieux message non acquitté (abonnement source) | Plus de 60 s, par abonnement source, les `*-dlq-inspect` exclus | SRV-05 ; #35 |
 | Taux d'erreur 5xx, par service Cloud Run | Plus de 5 %, avec plus de 20 requêtes en 5 minutes | DRAW-05 |
 | Latence p95 de `discord-proxy` | Plus de 2 s, avec plus de 10 requêtes en 10 minutes | BOT-09 |
+| Livraisons push refusées vers un `draw-shard-<i>` (`push_request_count` hors `ack`) | Plus de 1 par seconde sur 5 minutes, pendant 2 minutes, par abonnement | ADR-0018 (limites n° 1 et 6) |
 
 Ces alertes (`infra/serverless/alerts.tf`) partent vers les canaux de `foundation` (OBS-01), en dev comme en prd. L'alerte de DLQ porte sur les **nouveaux** messages : « DLQ non vide » restait ouverte tant que l'abonnement d'inspection n'était pas vidé (7 jours) et cachait les pertes suivantes. La DLQ elle-même se regarde dans Grafana. L'incident « âge » se ferme seul dès que le plus vieux message repasse sous 60 s. Au débit mesuré le 28/11 (≈ 129 px/s pour un compte), un trait de 500 pixels est traité en quelques secondes ; le test de charge multi-comptes du 29/11 à 2 000 px/s l'aurait déclenchée : `draw-worker` a atteint 394 s.
 
@@ -405,8 +405,8 @@ Pub/Sub livre au moins une fois, sans ordre garanti. Chaque consommateur doit do
 
 | Consommateur | Clé d'idempotence | Comportement en cas de rejeu |
 |---|---|---|
-| `command-worker` | `interaction_id` (BOT-04) | Sans état : un rejeu republie le même message, avec le même `event_id` (section 3.2). Le doublon est absorbé par le consommateur, par exemple DATA-02 pour `pixel-draw`. |
-| `draw-worker` | `event_id`, document `processed_events` (ADR-0007 ; `rate-limits.md`, étapes 1 à 4) | Dans la même transaction que les tuiles, les deltas et le compteur : le document de déduplication est lu en premier. S'il existe, le résultat d'origine est repris, sans réévaluer le quota ni écrire de pixel. |
+| `command-worker` | `interaction_id` (BOT-04) | Sans état : un rejeu republie le même message, avec le même `event_id` (section 3.2). Le doublon est absorbé par le consommateur : la réservation du quota (`reservation_id` = `event_id`) puis le shard. |
+| `draw-shard-<i>` | Aucune clé stockée : règle last-write-wins (ADR-0018) | Un pixel relivré n'est pas plus récent que celui stocké : il est ignoré, sans écriture. Le quota a été réservé avant la publication. Pour un pixel Discord relivré après le commit, la réponse Discord dit « ignoré » au lieu de « appliqué » (ADR-0018, limite n° 9). |
 | `admin-worker` | `event_id`, document `admin_events/<event_id>` écrit dans la même transaction que l'effet | Le résultat enregistré est repris : un `clear` relivré n'incrémente pas deux fois `canvas_version`. Même `event_id` avec une autre sous-commande : message invalide. La purge des anciennes tuiles reprend où elle s'était arrêtée. |
 | `discord-notifier` | Aucune clé stockée : effet idempotent | Le `PATCH` de la réponse d'origine (`@original`, BOT-05) est rejoué avec le même contenu : le message reste identique, aucun second message n'est créé (`docs/discord-notifier.md`). |
 | `render-worker` | `event_id` (proposition) | BOT-06 demande de tester qu'une nouvelle livraison ne produit pas de notification en double, mais ne fixe pas de mécanisme : **À valider**. |

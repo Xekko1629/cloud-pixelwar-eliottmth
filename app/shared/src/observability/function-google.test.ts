@@ -28,13 +28,13 @@ it('reports initialization failure without exposing ADC errors or failing the bu
 });
 it('reports missing export configuration rather than claiming cloud telemetry was exported', async () => {
   vi.stubEnv('APP_ENV', undefined); vi.stubEnv('FUNCTION_REGION', undefined); vi.stubEnv('GOOGLE_CLOUD_REGION', undefined);
-  const write = vi.fn(); const telemetry = createFunctionTelemetry('draw-worker', { writeLog: write });
+  const write = vi.fn(); const telemetry = createFunctionTelemetry('draw-shard', { writeLog: write });
   await telemetry.message('pixel-draw', attributes, async (op) => { op.outcome('published'); });
   expect(mocks.google).not.toHaveBeenCalled(); expect(JSON.stringify(write.mock.calls)).toContain('telemetry.export_not_configured');
 });
 it('does not export to Google without a region, which Cloud Monitoring would reject on every point', async () => {
   vi.stubEnv('FUNCTION_REGION', ''); vi.stubEnv('GOOGLE_CLOUD_REGION', undefined);
-  const write = vi.fn(); const telemetry = createFunctionTelemetry('draw-worker', { writeLog: write });
+  const write = vi.fn(); const telemetry = createFunctionTelemetry('draw-shard', { writeLog: write });
   await telemetry.message('pixel-draw', attributes, async (op) => { op.outcome('published'); });
   await telemetry.message('pixel-draw', attributes, async (op) => { op.outcome('published'); });
   expect(mocks.google).not.toHaveBeenCalled();

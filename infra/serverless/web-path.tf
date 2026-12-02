@@ -1,7 +1,7 @@
-# Web path (DRAW-01, SRV-11): POST /api/pixels publishes one pixel-draw event per pixel,
-# GET /api/regions, /api/tiles and /api/state read the grid. Both functions are proxies
-# behind the gateway, which validates the session JWT (ADR-0012).
-# The draw-worker and pixel-draw topic come from the /draw path (draw-path.tf).
+# Web path (DRAW-01, SRV-11): POST /api/pixels publishes one pixel-draw event per pixel on
+# pixel-draw-web, for the draw shards (draw-shards.tf, ADR-0018); GET /api/regions,
+# /api/tiles and /api/state read the grid. Both functions are proxies behind the gateway,
+# which validates the session JWT (ADR-0012).
 locals {
   web_api_enabled = var.enable_web_api && local.discord_pipeline_enabled
 }
@@ -35,24 +35,19 @@ module "web_proxy" {
   concurrency = 16
   # One request publishes up to 500 messages, each bounded to 5 s.
   timeout_seconds = 15
-  environment_variables = merge({
+  environment_variables = {
     APP_ENV              = var.environment
     GOOGLE_CLOUD_PROJECT = var.project_id
-    PIXEL_DRAW_TOPIC     = local.pixel_draw_topic
     FRONTEND_ORIGIN      = local.frontend_origin
     # ADR-0017: the quota of each request is reserved there before publication. Deterministic
     # Cloud Run URL, known at plan time: module.quota_reserver[0].uri is only known after the
     # function exists, and an unknown value in this map makes the google provider fail the
     # apply ("inconsistent final plan", dev 27/11 16:20 UTC).
     QUOTA_RESERVER_URL = local.quota_reserver_url
-    },
-    # draw-shards experiment (dev): web pixels go to the shards with their `shard` attribute;
-    # Discord stays on pixel-draw. Flag off: exactly the variables above.
-    local.draw_shards_enabled ? {
-      PIXEL_DRAW_TOPIC = local.pixel_draw_web_topic
-      DRAW_SHARDS      = tostring(var.draw_shard_count)
-    } : {},
-  )
+    # Each pixel goes to the shard of its region, with its `shard` attribute (ADR-0018).
+    PIXEL_DRAW_TOPIC = local.pixel_draw_web_topic
+    DRAW_SHARDS      = tostring(var.draw_shard_count)
+  }
 }
 
 module "tile_reader_source" {

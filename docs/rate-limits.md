@@ -91,8 +91,9 @@ d'une requête web est réservé par `quota-reserver` (`createQuotaReservation` 
 `@pixelwar/shared/drawing`) dans **une transaction séparée, avant la publication** :
 les N premiers pixels qui tiennent dans le quota sont accordés, les autres ne sont
 jamais publiés. `users/{uid}.last_reservation` rend la même réponse à une reprise
-du même `reservation_id`. Le `draw-worker` ne recompte pas ces pixels. Le contrat
-ci-dessous reste celui des pixels Discord.
+du même `reservation_id`. Les shards ne comptent aucun quota. Depuis ADR-0018, le `command-worker` réserve de
+la même façon le pixel d'un `/draw`, avant de le publier. Le contrat ci-dessous décrit
+la transaction historique du `draw-worker`, supprimé.
 
 Dans **la même transaction serveur** :
 

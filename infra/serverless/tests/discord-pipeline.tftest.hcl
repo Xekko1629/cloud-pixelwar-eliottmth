@@ -49,15 +49,6 @@ override_resource {
     name   = "projects/pixelwar-test/serviceAccounts/command-worker@pixelwar-test.iam.gserviceaccount.com"
   }
 }
-override_resource {
-  target = module.draw_worker[0].google_service_account.runtime
-  values = {
-    email  = "draw-worker@pixelwar-test.iam.gserviceaccount.com"
-    member = "serviceAccount:draw-worker@pixelwar-test.iam.gserviceaccount.com"
-    name   = "projects/pixelwar-test/serviceAccounts/draw-worker@pixelwar-test.iam.gserviceaccount.com"
-  }
-}
-
 variables {
   state_bucket = "pixelwar-test-tfstate"
   project_id   = "pixelwar-test"
@@ -77,18 +68,18 @@ run "disabled_by_default" {
   assert {
     condition = (
       length(module.discord_proxy) == 0 && length(module.command_worker) == 0 &&
-      length(module.draw_worker) == 0 && length(module.discord_notifier) == 0 &&
+      length(module.draw_shard) == 0 && length(module.discord_notifier) == 0 &&
       length(module.admin_worker) == 0 && length(module.admin_requested) == 0 &&
       length(module.command_rejected) == 0 && length(module.admin_worker_subscription) == 0 &&
       length(module.notifier_command_rejected_subscription) == 0 &&
       length(google_project_iam_member.admin_worker_firestore) == 0 &&
-      length(module.discord_commands) == 0 && length(module.pixel_draw) == 0 &&
+      length(module.discord_commands) == 0 && length(module.pixel_draw_web) == 0 &&
       length(module.pixel_processed) == 0 && length(module.pixel_rejected) == 0 &&
-      length(module.command_worker_subscription) == 0 && length(module.draw_worker_subscription) == 0 &&
+      length(module.command_worker_subscription) == 0 && length(module.draw_shard_subscription) == 0 &&
       length(module.notifier_processed_subscription) == 0 && length(module.notifier_rejected_subscription) == 0 &&
       length(google_project_service_identity.discord_pubsub) == 0 &&
       length(google_service_account_iam_member.push_token_creator) == 0 &&
-      length(google_project_iam_member.draw_worker_firestore) == 0 &&
+      length(google_project_iam_member.draw_shard_firestore) == 0 &&
       length(google_monitoring_alert_policy.application) == 0 &&
       length(google_monitoring_alert_policy.oldest_unacked_message) == 0
     )
@@ -104,10 +95,9 @@ run "phase_one_creates_functions_and_topics_without_delivery" {
   }
   assert {
     condition = (
-      length(module.command_worker) == 1 && length(module.draw_worker) == 1 && length(module.discord_notifier) == 1 &&
-      module.pixel_draw[0].name == "pixel-draw" && module.pixel_processed[0].name == "pixel-processed" &&
-      module.pixel_rejected[0].name == "pixel-rejected" &&
-      length(module.command_worker_subscription) == 0 && length(module.draw_worker_subscription) == 0 &&
+      length(module.command_worker) == 1 && length(module.discord_notifier) == 1 &&
+      module.pixel_processed[0].name == "pixel-processed" && module.pixel_rejected[0].name == "pixel-rejected" &&
+      length(module.command_worker_subscription) == 0 && length(module.draw_shard) == 0 &&
       length(google_service_account_iam_member.push_token_creator) == 0 &&
       length(google_monitoring_alert_policy.application) == 0 &&
       output.gateway_contract.backends.discord.function_name == "discord-hello"
@@ -126,8 +116,7 @@ run "delivery_wires_the_draw_path" {
 
   assert {
     condition = (
-      module.command_worker[0].service_type == "worker" && module.draw_worker[0].service_type == "worker" &&
-      module.discord_notifier[0].service_type == "worker" &&
+      module.command_worker[0].service_type == "worker" && module.discord_notifier[0].service_type == "worker" &&
       output.gateway_contract.backends.discord.function_name == "discord-hello"
     )
     error_message = "Delivery wires private workers and keeps hello routed until the explicit switch."
@@ -139,11 +128,9 @@ run "delivery_wires_the_draw_path" {
   assert {
     condition = (
       module.command_worker_subscription[0].name == "command-worker" &&
-      module.draw_worker_subscription[0].name == "draw-worker" &&
       module.notifier_processed_subscription[0].name == "discord-notifier-processed" &&
       module.notifier_rejected_subscription[0].name == "discord-notifier-rejected" &&
       module.command_worker_subscription[0].path == local.command_worker_subscription &&
-      module.draw_worker_subscription[0].path == local.draw_worker_subscription &&
       module.notifier_processed_subscription[0].path == local.notifier_processed_subscription &&
       module.notifier_rejected_subscription[0].path == local.notifier_rejected_subscription
     )
@@ -153,7 +140,7 @@ run "delivery_wires_the_draw_path" {
     condition = (
       module.command_worker[0].invoker_service_account_email != module.command_worker[0].service_account_email &&
       module.discord_proxy[0].invoker_service_account_email == null &&
-      toset(keys(google_service_account_iam_member.push_token_creator)) == toset(["command_worker", "draw_worker", "discord_notifier", "admin_worker", "render_worker", "snapshot_worker", "snapshot_notifier"]) &&
+      toset(keys(google_service_account_iam_member.push_token_creator)) == toset(["command_worker", "discord_notifier", "admin_worker", "render_worker", "snapshot_worker", "snapshot_notifier"]) &&
       google_service_account_iam_member.push_token_creator["command_worker"].service_account_id == module.command_worker[0].invoker_service_account_name &&
       google_service_account_iam_member.push_token_creator["command_worker"].role == "roles/iam.serviceAccountTokenCreator" &&
       google_service_account_iam_member.push_token_creator["command_worker"].member == "serviceAccount:service-123456789@gcp-sa-pubsub.iam.gserviceaccount.com"
@@ -162,18 +149,17 @@ run "delivery_wires_the_draw_path" {
   }
   assert {
     condition = (
-      google_project_iam_member.draw_worker_firestore[0].role == "roles/datastore.user" &&
-      google_project_iam_member.draw_worker_firestore[0].member == "serviceAccount:draw-worker@pixelwar-test.iam.gserviceaccount.com"
+      length(module.draw_shard) == 0 && length(google_project_iam_member.draw_shard_firestore) == 0 &&
+      !contains(keys(module.command_worker[0].environment_variables), "PIXEL_DRAW_TOPIC")
     )
-    error_message = "Only the draw-worker runtime gets Firestore access on this path."
+    error_message = "Without the web API there is no quota-reserver, hence no draw shard: /draw answers 503 and Pub/Sub keeps the command (tests/draw-shards.tftest.hcl)."
   }
   assert {
     condition = (
-      module.draw_worker_subscription[0].max_delivery_attempts == 20 &&
       module.command_worker_subscription[0].max_delivery_attempts == 5 &&
       module.notifier_processed_subscription[0].max_delivery_attempts == 5
     )
-    error_message = "Only the draw-worker, saturated by 500-pixel strokes, keeps a message 20 attempts before its DLQ (a 429 counts as a delivery)."
+    error_message = "The Discord workers keep a message 5 attempts before its DLQ."
   }
   assert {
     condition = (
@@ -295,7 +281,7 @@ run "rollback_keeps_pipeline" {
   assert {
     condition = (
       output.gateway_contract.backends.discord.function_name == "discord-hello" &&
-      length(module.command_worker) == 1 && length(module.draw_worker_subscription) == 1 &&
+      length(module.command_worker) == 1 && length(module.notifier_processed_subscription) == 1 &&
       length(module.notifier_rejected_subscription) == 1
     )
     error_message = "Routing rollback must not delete workers or subscriptions (and the messages they hold)."
@@ -314,8 +300,7 @@ run "prd_gets_the_same_path_but_never_the_probe" {
   assert {
     condition = (
       length(module.discord_proxy) == 1 && length(module.command_worker) == 1 &&
-      length(module.draw_worker) == 1 && length(module.discord_notifier) == 1 &&
-      length(module.pixel_draw) == 1 && length(module.command_worker_subscription) == 1 &&
+      length(module.discord_notifier) == 1 && length(module.command_worker_subscription) == 1 &&
       length(google_monitoring_alert_policy.application) == 3 &&
       length(google_monitoring_alert_policy.oldest_unacked_message) == 1 &&
       length(module.discord_hello) == 0 &&
@@ -330,8 +315,8 @@ run "prd_creates_nothing_without_the_flags" {
   variables { environment = "prd" }
   assert {
     condition = (
-      length(module.discord_proxy) == 0 && length(module.draw_worker) == 0 &&
-      length(module.pixel_draw) == 0 && length(output.gateway_contract.backends) == 0
+      length(module.discord_proxy) == 0 && length(module.draw_shard) == 0 &&
+      length(module.pixel_draw_web) == 0 && length(output.gateway_contract.backends) == 0
     )
     error_message = "Every path stays opt-in in prd: prd.tfvars enables them explicitly."
   }

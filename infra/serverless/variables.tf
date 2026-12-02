@@ -156,31 +156,14 @@ variable "overview_schedule" {
   default     = "* * * * *"
 }
 
-variable "enable_draw_shards" {
-  description = "draw-shards experiment (plan of 01/12/2026): topic pixel-draw-web, one draw-shard service and its subscription; dev only, needs the /draw delivery"
-  type        = bool
-  default     = false
-}
-
 variable "draw_shard_count" {
-  description = "draw-shards experiment: number of shards N (one service and one filtered subscription each); changing it moves regions between shards and recreates subscriptions"
+  description = "Number of draw shards N (ADR-0018): one service and one filtered subscription each; changing it moves regions between shards and recreates subscriptions"
   type        = number
   default     = 4
 
   validation {
-    condition     = var.draw_shard_count >= 1 && var.draw_shard_count <= 8 && floor(var.draw_shard_count) == var.draw_shard_count
-    error_message = "draw_shard_count must be an integer from 1 to 8 (plan of 01/12/2026)."
-  }
-}
-
-variable "draw_worker_max_instances" {
-  description = "Instance ceiling of draw-worker: about 10 pixels per second each (dev, 27/11); cost is per pixel, the ceiling bounds the worst hour"
-  type        = number
-  default     = 5
-
-  validation {
-    condition     = var.draw_worker_max_instances >= 1 && var.draw_worker_max_instances <= 10 && floor(var.draw_worker_max_instances) == var.draw_worker_max_instances
-    error_message = "draw_worker_max_instances must be an integer from 1 to 10; above 10, raise the budget first."
+    condition     = var.draw_shard_count >= 1 && var.draw_shard_count <= 16 && floor(var.draw_shard_count) == var.draw_shard_count
+    error_message = "draw_shard_count must be an integer from 1 to 16: beyond, the throughput depends on the active regions and Firestore, and each pixel is billed once per subscription (ADR-0018)."
   }
 }
 

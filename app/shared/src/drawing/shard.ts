@@ -13,12 +13,13 @@ import { runDrawTransaction } from './retry';
 import { isNewerThanStored, storedTileState } from './tiles';
 
 export { drawShardOf } from '../grid';
-import { expandedBounds, validateConfig } from './transaction';
+import { expandedBounds, validateConfig } from './config';
 
 /*
- * draw-shards (plan of 01/12/2026, web pixels only): ONE writer per zone of the canvas.
- * The web-proxy routes every pixel of a region to the same shard; the shard keeps the tiles it
- * owns in memory and writes them in batches, without processed_events nor a result event:
+ * draw-shards (ADR-0018), the only draw path: ONE writer per zone of the canvas, web and
+ * Discord pixels. The web-proxy and the command-worker route every pixel of a region to the same
+ * shard; the shard keeps the tiles it owns in memory and writes them in batches, without
+ * deduplication records (the draw-worker's processed_events are gone):
  *
  * - idempotence: last-write-wins (isNewerThanStored). A redelivered pixel is equal to the
  *   stored entry, so ignored; an older one is ignored too;

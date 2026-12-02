@@ -3,7 +3,7 @@ import type { RunRecord } from './send';
 // draw-shards experiment (plan of 01/12/2026): the draw-shard service logs one line per batch
 // (draw.shard.batch), not one per pixel. This report reads those lines: throughput, latency
 // (age of the pixels when their batch ended), batch sizes and durations, conflicts, and the
-// concurrency in use (open_requests), to compare with the draw-worker report.
+// concurrency in use (open_requests).
 
 interface BatchLine {
   pixels: number; applied: number; ignored: number; rejected: number; failed: number;

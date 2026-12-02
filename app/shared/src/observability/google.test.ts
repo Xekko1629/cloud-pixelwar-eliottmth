@@ -23,7 +23,7 @@ vi.mock('@opentelemetry/sdk-metrics', () => ({ PeriodicExportingMetricReader: cl
 vi.mock('./runtime', () => ({ createObservability: mocks.runtime }));
 
 import { createGoogleObservability } from './google';
-const options = { serviceName: 'draw-worker', projectId: 'demo-test', environment: 'dev' as const, region: 'europe-west1' };
+const options = { serviceName: 'draw-shard', projectId: 'demo-test', environment: 'dev' as const, region: 'europe-west1' };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getClient.mockResolvedValue({ getRequestHeaders: mocks.getRequestHeaders });

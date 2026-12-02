@@ -4,7 +4,8 @@ import { PubSub, type Message } from '@google-cloud/pubsub';
 import { expect, it, vi } from 'vitest';
 import { createCommandWorkerHandler } from '../functions/command-worker/src/index';
 import { createEventPublisher } from '../functions/command-worker/src/publisher';
-import { commandPush, commandSubscription, noAdmins } from './command-worker-fixtures';
+import { drawShardOf } from '@pixelwar/shared/grid';
+import { commandPush, commandSubscription, grantingShards, noAdmins } from './command-worker-fixtures';
 import { testApplication } from './discord-proxy-fixtures';
 import { testProjectId } from './emulator-environment';
 
@@ -28,7 +29,7 @@ it('publishes retried draw commands to the local broker with an identical busine
     void received.catch(() => undefined);
     const write = vi.fn();
     const handler = createCommandWorkerHandler({
-      applicationId: testApplication, subscription: commandSubscription, permissions: noAdmins, write,
+      applicationId: testApplication, subscription: commandSubscription, permissions: noAdmins, write, draw: grantingShards(),
       publish: createEventPublisher(testProjectId, { 'pixel-draw': topicName }, client),
     });
     for (const messageId of ['123', '456']) {
@@ -46,6 +47,7 @@ it('publishes retried draw commands to the local broker with an identical busine
     for (const message of messages) {
       expect(message.attributes.correlation_id).toBe(commandPush().message.attributes.correlation_id);
       expect(message.attributes.traceparent.split('-')[1]).toBe(commandPush().message.attributes.traceparent.split('-')[1]);
+      expect(message.attributes.shard).toBe(String(drawShardOf(-1, 64, 4)));
       expect(JSON.stringify(message.attributes)).not.toContain('synthetic-interaction-token');
     }
     expect(JSON.stringify(write.mock.calls)).not.toContain('synthetic-interaction-token');

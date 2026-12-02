@@ -4,7 +4,7 @@ import {
   type GlobalConfigDocument, type RateLimitOverrideDocument, type UserStateDocument,
 } from '../grid';
 import { runDrawTransaction } from './retry';
-import { validateConfig } from './transaction';
+import { validateConfig } from './config';
 
 /** One web request (1 to 500 pixels) asks for its quota once, before publication (ADR-0017). */
 export interface ReservationRequest {
