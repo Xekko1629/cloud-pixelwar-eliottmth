@@ -201,7 +201,9 @@ les valeurs pour diagnostiquer l'erreur.
 
 ## Intégration dans un processus de déploiement
 
-Le workflow `Deploy` n'exécute pas cet outil. Pour l'appeler dans une procédure
+Le workflow `Deploy` n'exécute pas cet outil, et ce n'est pas prévu : l'encadrant a
+déconseillé l'automatisation (décision du 02/12/2026, BOT-02 #49). On lance le script
+à la main après chaque changement de définition, en dev puis en prd. Pour l'appeler dans une procédure
 ou une automatisation autorisée : utiliser le même commit que le backend,
 installer avec `npm ci`, fournir les variables fiables de l'environnement,
 prévisualiser puis confirmer la cible, sérialiser les modifications par portée

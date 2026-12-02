@@ -97,7 +97,8 @@ export function batchLogger(write: (line: string) => void, open: { value: number
 /** No Firestore client before the first push: a probe or a refused request creates nothing. */
 export function lazySubmit(create: () => ShardWriter): Submit {
   let writer: ShardWriter | undefined;
-  return (command) => (writer ??= create()).submit(command);
+  // Forward the trace too: without it the batch line loses the web correlation ids.
+  return (command, trace) => (writer ??= create()).submit(command, trace);
 }
 
 export function shardFromEnv(env: NodeJS.ProcessEnv): Options['shard'] {
