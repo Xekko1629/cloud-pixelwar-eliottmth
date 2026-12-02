@@ -19,6 +19,9 @@ de façon ciblée. Il conserve `/hello` et les autres commandes.
 
 - `definitions.ts` est la source de vérité, sérialisée en JSON. Palette et bornes
   proviennent de `@pixelwar/shared/grid`.
+- `/draw color` propose les 16 couleurs par leur nom et leur code, par exemple
+  `Rouge (#E50000)` (`COLOR_NAMES`) : Discord n'affiche que du texte dans une liste de
+  choix. La valeur envoyée reste l'indice 1 à 16 de la palette.
 - Dev : portée guild, avec un serveur de test explicite. Prd : portée globale,
   installations serveur et interactions serveur (`contexts: [0]`,
   `integration_types: [0]`), sans commandes en message privé.
