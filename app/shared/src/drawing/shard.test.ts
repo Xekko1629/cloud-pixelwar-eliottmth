@@ -3,7 +3,10 @@ import { FieldPath, Timestamp, type Firestore } from '@google-cloud/firestore';
 import { describe, expect, it } from 'vitest';
 import { decodeDelta, regionId, tileId, type DrawPixel } from '../grid';
 import { MAX_DRAW_AGE_MS, type DrawCommand } from './command';
-import { MAX_BATCH_CORRELATION_IDS, createShardWriter, drawShardOf, type ShardBatchEvent, type ShardOptions } from './shard';
+import {
+  MAX_BATCH_CORRELATION_IDS, SHARD_COMMIT_ATTEMPTS, SHARD_RETRY_MAX_MS, createShardWriter, drawShardOf, failureReason, retryDelayMs,
+  type ShardBatchEvent, type ShardOptions,
+} from './shard';
 
 const now = Date.parse('2026-12-01T10:00:30.000Z');
 let sequence = 0;
@@ -308,6 +311,31 @@ describe('createShardWriter conflicts and failures', () => {
     await other.submit(pixel({ x: 1, y: 0, color: 2 }));
     expect(await first).toMatchObject({ type: 'applied' });
     expect(colors(store).slice(0, 2)).toEqual([1, 2]);
+  });
+
+  it('outlasts a second instance: five conflicts in a row, then the pixel is written without a 503', async () => {
+    const store = setup();
+    store.failures.push(coded(9), coded(9), coded(9), coded(9), coded(9));
+    expect(await store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).toMatchObject({ type: 'applied' });
+    expect(store.events.at(-1)).toMatchObject({ applied: 1, failed: 0, conflicts: 5 });
+  });
+
+  it('pauses a random time, doubling up to a cap, before each retry', async () => {
+    const pauses: number[] = [];
+    const store = setup({}, { sleep: async (ms) => { pauses.push(ms); }, random: () => 0.999 });
+    store.failures.push(...Array.from({ length: SHARD_COMMIT_ATTEMPTS }, () => coded(9)));
+    await expect(store.shard.submit(pixel({ x: 0, y: 0, color: 1 }))).rejects.toMatchObject({ code: 9 });
+    expect(pauses).toEqual([99, 199, 399, 499, 499, 499, 499]);
+    expect(pauses.reduce((a, b) => a + b, 0)).toBeLessThan(3_000);
+    expect(retryDelayMs(1, () => 0)).toBe(0);
+    expect(retryDelayMs(20, () => 0.5)).toBe(SHARD_RETRY_MAX_MS / 2);
+  });
+
+  it('names the gRPC status of a failure, never its message', () => {
+    expect([4, 6, 8, 9, 10, 13, 14].map((code) => failureReason(coded(code))))
+      .toEqual(['deadline_exceeded', 'conflict', 'resource_exhausted', 'conflict', 'aborted', 'internal', 'unavailable']);
+    expect(failureReason(new Error('secret detail'))).toBe('unknown');
+    expect(failureReason(null)).toBe('unknown');
   });
 
   it('gives up after commit_attempts and answers 503 for the packet only', async () => {

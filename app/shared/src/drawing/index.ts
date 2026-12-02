@@ -4,7 +4,7 @@ export {
   type DrawCommand, type DrawResult, type DrawOptions,
 } from './command';
 export {
-  createShardWriter, drawShardOf, SHARD_WINDOW_MS, SHARD_MAX_PENDING,
+  createShardWriter, drawShardOf, failureReason, SHARD_WINDOW_MS, SHARD_MAX_PENDING,
   type ShardBatchEvent, type ShardOptions, type ShardOutcome, type ShardRejection, type ShardWriter,
 } from './shard';
 export { runDrawTransaction, isRetryableTransactionError, TRANSACTION_ATTEMPTS } from './retry';

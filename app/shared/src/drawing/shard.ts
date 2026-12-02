@@ -34,8 +34,36 @@ import { expandedBounds, validateConfig } from './config';
 /** A batch leaves 100 ms after its first pixel, or at once with this many pixels waiting. */
 export const SHARD_WINDOW_MS = 100;
 export const SHARD_MAX_PENDING = 2_000;
-/** First attempt of a packet + 3 retries, then its pixels get a 503 and Pub/Sub redelivers them. */
-export const SHARD_COMMIT_ATTEMPTS = 4;
+/**
+ * First attempt of a packet + 7 retries, then its pixels get a 503 and Pub/Sub redelivers them.
+ * Cloud Run may run a second instance of a shard for a few seconds despite max_instances = 1
+ * (cold start under a burst, seen in dev and prd on 02/12): both write the same tiles and
+ * conflict. Retrying here, with a random pause, lets them take turns in a few hundred ms instead
+ * of sending the pixels back to Pub/Sub for 1 to 10 s (ADR-0018).
+ */
+export const SHARD_COMMIT_ATTEMPTS = 8;
+/** Pause before retry n: random between 0 and min(SHARD_RETRY_BASE_MS × 2^n, SHARD_RETRY_MAX_MS). */
+export const SHARD_RETRY_BASE_MS = 50;
+export const SHARD_RETRY_MAX_MS = 500;
+
+/** Pause before the retry that follows a failed attempt (1 for the first failure). */
+export function retryDelayMs(attempt: number, random: () => number): number {
+  return Math.floor(random() * Math.min(SHARD_RETRY_BASE_MS * 2 ** attempt, SHARD_RETRY_MAX_MS));
+}
+
+/** Gives the gRPC status of a failed write as a name for the logs, never its message. */
+export function failureReason(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  switch (code) {
+    case 4: return 'deadline_exceeded';
+    case 6: case 9: return 'conflict';
+    case 8: return 'resource_exhausted';
+    case 10: return 'aborted';
+    case 13: return 'internal';
+    case 14: return 'unavailable';
+    default: return 'unknown';
+  }
+}
 export const SHARD_CONFIG_TTL_MS = 5_000;
 /** Budget of the tile cache, in estimated Firestore bytes (the JS heap is larger). */
 export const SHARD_CACHE_BYTES = 256 * 1024 * 1024;
@@ -350,7 +378,7 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
           for (const tile of tiles) for (const item of tile.items) item.error = error;
           return;
         }
-        await settings.sleep(Math.floor(settings.random() * 25 * 2 ** attempt));
+        await settings.sleep(retryDelayMs(attempt, settings.random));
       }
     }
   };
