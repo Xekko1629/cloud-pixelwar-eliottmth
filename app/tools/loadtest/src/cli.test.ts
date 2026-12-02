@@ -98,7 +98,7 @@ describe('loadtest cli', () => {
     const publish = vi.fn(async () => record);
     await run(['publish', ...load, '--topic', 'pixel-draw-web', '--shards', '4', '--out', out], {}, (line) => printed.push(line), undefined, publish);
     expect(publish).toHaveBeenCalledWith(expect.objectContaining({ topic: 'pixel-draw-web', shards: 4 }), expect.anything());
-    expect(printed.join('\n')).toContain('service_name="draw-shard"');
+    expect(printed.join('\n')).toContain('service_name=~"^draw-shard-"');
     const errors: string[] = [];
     expect(await main(['plan', ...load, '--topic', 'pixel-processed'], {}, () => {}, (line) => errors.push(line))).toBe(1);
     expect(errors).toEqual(['--topic must be one of pixel-draw, pixel-draw-web.']);

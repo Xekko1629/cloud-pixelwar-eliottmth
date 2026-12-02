@@ -34,6 +34,6 @@ describe('summarizeShard', () => {
     });
   });
   it('filters the draw-shard batch logs of the run', () => {
-    expect(shardLogFilter(run)).toBe('resource.type="cloud_run_revision" AND resource.labels.service_name="draw-shard" AND jsonPayload.event_type="draw.shard.batch" AND timestamp>="2026-12-03T10:00:00.000Z"');
+    expect(shardLogFilter(run)).toBe('resource.type="cloud_run_revision" AND resource.labels.service_name=~"^draw-shard-" AND jsonPayload.event_type="draw.shard.batch" AND timestamp>="2026-12-03T10:00:00.000Z"');
   });
 });
