@@ -38,7 +38,8 @@
   atomique.
 - **Aucune écriture aveugle** : `update` avec précondition `lastUpdateTime` (ou `create`
   pour une tuile neuve). Une seconde instance pendant un déploiement, ou un cache périmé,
-  échoue sur la précondition, relit et rejoue.
+  échoue sur la précondition, relit et rejoue : jusqu'à 8 tentatives, avec une pause
+  aléatoire de 0 à min(50 × 2ⁿ, 500) ms, soit 2,7 s au plus, avant le `503` (limite n° 11).
 - Idempotence par la règle « le plus récent gagne » (`occurred_at`, puis `event_id`) : un
   rejeu n'écrit rien et ne produit pas de delta. Plus de `processed_events` ni de
   `pixel-processed` pour le web.
@@ -160,6 +161,19 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
     y compris par ceux dont le filtre l'écarte. Un topic par shard
     (`pixel-draw-web-<i>`, publication directe) le garderait constant ; non retenu pour
     l'échéance (section 5).
+
+11. **`max_instances = 1` n'est pas une garantie.** La doc Cloud Run prévient qu'un pic ou
+    une maintenance peut démarrer brièvement plus d'instances que le maximum. Observé le
+    02/12 sous un trait arrivé sur un shard froid : `draw-shard-6` en dev (21:13:16 UTC) et
+    `draw-shard-10` en prd (21:01:47 UTC) ont tourné sur deux instances de la même révision
+    pendant 20 à 35 s (1 démarrage à froid sous rafale sur 13 en dev). Les deux écrivent les
+    mêmes tuiles et se gênent : en dev, 22 conflits et 826 pixels rendus en `503` après
+    4 tentatives en 350 ms, relivrés 1 à 10 s plus tard (arrêts de 10 à 15 s au milieu du
+    trait). Aucune donnée perdue (préconditions). Depuis le 02/12, 8 tentatives sur 2,7 s
+    au plus laissent les deux instances écrire tour à tour, sans repasser par Pub/Sub ;
+    `draw.shard.failed` donne sa cause (`reason`, par exemple `conflict`). Un bail Firestore
+    (la 2e instance répond `503`) a été écarté : il renverrait à Pub/Sub tous les pixels de
+    la 2e instance au lieu de quelques lots. À remesurer en dev sur des shards froids.
 
 ## Options écartées
 

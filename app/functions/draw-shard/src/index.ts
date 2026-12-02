@@ -1,7 +1,7 @@
 import type { HttpFunction } from '@google-cloud/functions-framework';
 import { Firestore } from '@google-cloud/firestore';
 import {
-  DrawProcessingError, createShardWriter, drawShardOf, resultEvent, shardResult, type DrawResult, type ShardBatchEvent, type ShardWriter,
+  DrawProcessingError, createShardWriter, drawShardOf, failureReason, resultEvent, shardResult, type DrawResult, type ShardBatchEvent, type ShardWriter,
 } from '@pixelwar/shared/drawing';
 import { createResultMetrics } from '@pixelwar/shared/observability/function';
 import { InvalidShardMessage, MAX_PUSH_BYTES, parseShardPush } from './message';
@@ -74,6 +74,8 @@ export function createDrawShardHandler(options: Options): HttpFunction {
         ...(correlationId ? { correlation_id: correlationId } : {}),
         ...(error instanceof InvalidShardMessage ? { reason: error.reason } : {}),
         ...(error instanceof DrawProcessingError ? { reason: error.code } : {}),
+        // A Firestore failure says which one (conflict between two instances, quota, timeout...).
+        ...(!(error instanceof InvalidShardMessage) && !(error instanceof DrawProcessingError) ? { reason: failureReason(error) } : {}),
       });
       res.status(invalid ? 400 : 503).json({ error: 'Draw processing unavailable.' }); return;
     } finally {

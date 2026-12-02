@@ -97,6 +97,9 @@ describe('draw-shard handler', () => {
     expect(lines.slice(-3).map((line) => JSON.parse(line).event_type)).toEqual(['draw.shard.invalid', 'draw.shard.invalid', 'draw.shard.failed']);
     // A failure of a parsed message keeps its correlation id; an unparsed one has none.
     expect(JSON.parse(lines.at(-1)!).correlation_id).toMatch(/^[0-9a-f-]{36}$/);
+    // The write failure says what failed (here a conflict with another instance), not the message.
+    expect(JSON.parse(lines.at(-1)!).reason).toBe('conflict');
+    expect(JSON.parse(lines.at(-2)!).reason).toBe('invalid_command');
     expect(JSON.parse(lines.at(-3)!)).not.toHaveProperty('correlation_id');
   });
   it('restricts the path, method and body size', async () => {

@@ -88,6 +88,7 @@ Chaîne attendue pour chaque commande : gateway → `discord-proxy` → `discord
 | S3 | Alerte « Livraisons push refusées vers un draw-shard » | Présente dans Cloud Monitoring, sans incident hors charge | Monitoring > Alerting | A | |
 | S4 | Charge `loadtest publish --shards 8`, puis `shard-report` | Débit et latence notés dans `docs/draw-throughput.md` ; files vidées ; DLQ vides | Grafana ; rapport | A, avec B | |
 | S4b | Trait de 20 000 px au pinceau sur une seule région, quota relevé | Plus de pause de 10 à 25 s : relivraisons après 1 à 10 s (`retryPolicy` 1s/10s, 100 tentatives). Noter la durée totale et `age_ms` max ; comparer au 02/12 (81 s) | Logs `draw.shard.batch` ; Pub/Sub `push_request_count` | B | |
+| S4c | Shards froids (15 min sans dessin), puis plusieurs traits de 10 000 px sur des régions différentes | Si un shard tourne sur 2 instances (`labels.instanceId` différents, même révision) : `conflicts` > 0 dans `draw.shard.batch`, mais 0 `draw.shard.failed` (sinon `reason` donne la cause) et aucun arrêt de plus de 3 s | Logs `draw.shard.batch` et `draw.shard.failed`, `Starting new instance` | B | |
 | S5 | Même mesure en prd après la release (16 shards), **seulement si validée par l'équipe** | Idem | Idem | A, avec B | |
 
 ## 6. Données, architecture et sécurité (sujet §3.1, §3.3, §5.3)
