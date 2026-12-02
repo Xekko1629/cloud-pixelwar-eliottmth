@@ -100,6 +100,31 @@ run "reject_attempts_outside_pubsub_range" {
   expect_failures = [var.max_delivery_attempts]
 }
 
+run "custom_retry_backoff" {
+  command = plan
+  variables {
+    minimum_backoff = "1s"
+    maximum_backoff = "10s"
+  }
+
+  assert {
+    condition = (
+      google_pubsub_subscription.main.retry_policy[0].minimum_backoff == "1s" &&
+      google_pubsub_subscription.main.retry_policy[0].maximum_backoff == "10s"
+    )
+    error_message = "The retry backoff can be shortened for a subscription that expects refusals."
+  }
+}
+
+run "refuse_invalid_backoff" {
+  command = plan
+  variables {
+    minimum_backoff = "1.5s"
+    maximum_backoff = "601s"
+  }
+  expect_failures = [var.minimum_backoff, var.maximum_backoff]
+}
+
 run "reject_fractional_attempts" {
   command = plan
   variables { max_delivery_attempts = 7.5 }

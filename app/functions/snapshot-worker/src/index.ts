@@ -7,7 +7,9 @@ import {
 import { InvalidRenderMessage, MAX_PUSH_BYTES, parseRenderPush, snowflake } from '@pixelwar/shared/discord/request-push';
 import { createFunctionTelemetry, type FunctionTelemetry } from '@pixelwar/shared/observability/function';
 import { SNAPSHOT_RENDER_OPTIONS } from '@pixelwar/shared/render';
-import { StoredDataError, createFirestoreRenderStore, renderCanvas, type RenderResult } from '@pixelwar/shared/render/canvas';
+import {
+  StoredDataError, createFirestoreRenderStore, createGcsOverviewImages, renderCanvas, type RenderResult,
+} from '@pixelwar/shared/render/canvas';
 import { requestObjectName, snapshotObjectName, type SnapshotRequest } from '@pixelwar/shared/snapshot';
 
 export type RenderSnapshot = () => Promise<RenderResult>;
@@ -115,10 +117,13 @@ export function createBucketWriter(storage: Storage, bucket: string): CreateObje
 const project = process.env.GOOGLE_CLOUD_PROJECT;
 const bucket = process.env.SNAPSHOTS_BUCKET;
 const store = project ? createFirestoreRenderStore(new Firestore({ projectId: project })) : undefined;
+// Far-view pyramid (DATA-05c): areas larger than the tiles allow are rendered from it.
+const overviewBucket = process.env.OVERVIEW_BUCKET;
+const overview = project && overviewBucket ? createGcsOverviewImages(new Storage({ projectId: project }).bucket(overviewBucket)) : undefined;
 export const handleSnapshotWorker = createSnapshotWorkerHandler({
   applicationId: process.env.DISCORD_APPLICATION_ID,
   subscription: process.env.SNAPSHOT_REQUESTED_SUBSCRIPTION,
-  render: store ? () => renderCanvas(store, SNAPSHOT_RENDER_OPTIONS) : undefined,
+  render: store ? () => renderCanvas(store, SNAPSHOT_RENDER_OPTIONS, overview) : undefined,
   create: project && bucket ? createBucketWriter(new Storage({ projectId: project }), bucket) : undefined,
   edit: createOriginalResponseEditor(),
 });

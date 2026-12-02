@@ -116,9 +116,13 @@ module "draw_shard_subscription" {
   pubsub_agent_member           = local.pubsub_agent_member
   # A push waits for its batch, about 1 s; above the 60 s timeout of the function.
   ack_deadline_seconds = 90
-  # Every 429 or push refusal counts as a delivery (ADR-0018, limit 1): 20 attempts with a
-  # 10-60 s backoff outlive a 15-minute Discord token; the pixel is still drawn.
-  max_delivery_attempts = 20
+  # Every push refused before the container counts as a delivery (ADR-0018, limit 1). A hot
+  # region gets hundreds of them during a large brush stroke: retry after 1-10 s instead of
+  # 10-60 s (the shard idled up to 25 s waiting for retries, test of 02/12), and allow the
+  # 100 attempts Pub/Sub permits (at most about 17 minutes) before the DLQ.
+  minimum_backoff       = "1s"
+  maximum_backoff       = "10s"
+  max_delivery_attempts = 100
   labels                = local.labels
 
   depends_on = [google_service_account_iam_member.push_token_creator]

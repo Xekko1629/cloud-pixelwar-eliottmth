@@ -22,7 +22,8 @@ de façon ciblée. Il conserve `/hello` et les autres commandes.
 - Dev : portée guild, avec un serveur de test explicite. Prd : portée globale,
   installations serveur et interactions serveur (`contexts: [0]`,
   `integration_types: [0]`), sans commandes en message privé.
-- `/admin` et `/snapshot` ont `default_member_permissions: "0"`, donc une
+- `/admin` a `default_member_permissions: "0"` (`/snapshot` est ouvert à tous depuis le
+  02/12/2026, comme le sujet la liste), donc une
   visibilité restreinte par défaut. Les intégrations du serveur peuvent autoriser
   des rôles. Cette visibilité **ne remplace pas** la vérification métier dans le
   handler/worker.
@@ -76,9 +77,9 @@ npm run discord:commands -- --get --apply --confirm-application-id "$DISCORD_APP
 
 ## Mode ciblé `/snapshot` en dev
 
-Même stratégie pour la seule commande `/snapshot` (BOT-07a), sans option. Elle garde
-`default_member_permissions: "0"` : Discord ne la montre qu'aux administrateurs du
-serveur, et le `command-worker` revérifie l'allow-list.
+Même stratégie pour la seule commande `/snapshot` (BOT-07a), sans option. Elle est
+ouverte à tous (`default_member_permissions: null`, aucune allow-list) depuis le 02/12/2026.
+Une commande déjà enregistrée garde son ancienne visibilité jusqu'au prochain `--apply`.
 
 ```sh
 npm run discord:commands -- --snapshot

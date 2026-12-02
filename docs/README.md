@@ -23,6 +23,7 @@
 - [Proxy Discord Q2 : contrat et tests locaux](discord-proxy.md)
 - [Déploiement dev du parcours `/draw` et checklist de test](deploy-draw-path.md)
 - [Déploiement dev du parcours web et checklist de test](deploy-web-path.md)
+- [Cahier de test avant soutenance (dev, puis prd)](cahier-de-test.md)
 - [Déploiement dev du parcours `/admin` et checklist de test](deploy-admin-path.md)
 - [Déploiement dev du parcours `/get` (image de la toile) et checklist de test — BOT-06](deploy-get-path.md)
 - [`/snapshot` : image horodatée, fiche de demande et URL signée — BOT-07a, BOT-07b](snapshot.md)

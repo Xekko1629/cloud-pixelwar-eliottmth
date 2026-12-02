@@ -27,6 +27,12 @@ export interface RasterSource {
   scale: number;
   side: number;
   load(range: CellRange): AsyncIterable<RasterCell>;
+  /**
+   * load() lists the existing cells itself instead of reading the range cell by cell (the
+   * far-view pyramid in Cloud Storage): the size of the range is then no read count, only
+   * the cells it yields count against maxCells.
+   */
+  sparse?: boolean;
 }
 
 export interface RenderOptions {
@@ -157,12 +163,15 @@ export async function composeArea(
   const source = chooseSource(sources, scale);
   const range = cellRange(area, source);
   const cells = countCells(range);
-  if (cells > options.maxCells) throw new RenderTooLargeError(cells, options.maxCells);
+  if (!source.sparse && cells > options.maxCells) throw new RenderTooLargeError(cells, options.maxCells);
 
   const width = Math.ceil((area.max_x - area.min_x + 1) / scale);
   const height = Math.ceil((area.max_y - area.min_y + 1) / scale);
   const image = { width, height, indices: new Uint8Array(width * height) };
+  let loaded = 0;
   for await (const cell of source.load(range)) {
+    loaded += 1;
+    if (loaded > options.maxCells) throw new RenderTooLargeError(loaded, options.maxCells);
     if (cell.cx < range.min_cx || cell.cx > range.max_cx || cell.cy < range.min_cy || cell.cy > range.max_cy) {
       throw new Error('Source returned a cell outside the requested range');
     }

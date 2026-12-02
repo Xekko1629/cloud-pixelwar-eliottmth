@@ -61,9 +61,19 @@ type ShardDecision = { type: 'applied' } | { type: 'ignored' } | { type: 'reject
 export type ShardOutcome = ({ type: 'applied'; region: string } | { type: 'ignored' } | { type: 'rejected'; reason: ShardRejection })
   & { processed_at: string; canvas_version: number };
 
+/** Most correlation ids written on one batch line; the others are only counted. */
+export const MAX_BATCH_CORRELATION_IDS = 100;
+
 /** One line per batch (not per pixel): what the experiment measures. */
 export interface ShardBatchEvent {
   pixels: number;
+  /**
+   * Distinct correlation ids of the batch (one per web stroke or Discord command), so that a
+   * request is found in Logs Explorer up to its write (subject §4): jsonPayload.correlation_ids:"<id>".
+   */
+  correlation_ids: string[];
+  /** Distinct correlation ids beyond MAX_BATCH_CORRELATION_IDS, not written. */
+  correlation_ids_omitted: number;
   applied: number;
   ignored: number;
   rejected: number;
@@ -115,6 +125,7 @@ export interface ShardOptions {
 interface Item {
   command: PreparedDraw;
   pixel: DrawPixel;
+  correlation_id?: string;
   queued_at: number;
   resolve: (outcome: ShardOutcome) => void;
   reject: (error: unknown) => void;
@@ -398,10 +409,15 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
     event.rejection_writes += writes.filter((write) => write.status === 'fulfilled').length;
   };
 
+  const correlationsOf = (items: Item[]) => {
+    const ids = [...new Set(items.flatMap((item) => (item.correlation_id ? [item.correlation_id] : [])))];
+    return { correlation_ids: ids.slice(0, MAX_BATCH_CORRELATION_IDS), correlation_ids_omitted: Math.max(0, ids.length - MAX_BATCH_CORRELATION_IDS) };
+  };
+
   const runBatch = async (items: Item[]) => {
     const started = performance.now();
     const event: ShardBatchEvent = {
-      pixels: items.length, applied: 0, ignored: 0, rejected: 0, rejected_reasons: {}, age_ms: null, failed: 0, tiles: 0, tile_reads: 0, packets: 0,
+      pixels: items.length, ...correlationsOf(items), applied: 0, ignored: 0, rejected: 0, rejected_reasons: {}, age_ms: null, failed: 0, tiles: 0, tile_reads: 0, packets: 0,
       deltas: 0, conflicts: 0, rejection_writes: 0, wait_ms: Math.round(started - items[0].queued_at), read_ms: 0, write_ms: 0,
       batch_ms: 0, cached_tiles: 0, cached_bytes: 0,
     };
@@ -495,10 +511,10 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
      * DrawProcessingError('invalid_command') for a malformed command (400), any other error
      * means "not written, redeliver" (503).
      */
-    async submit(input: DrawCommand): Promise<ShardOutcome> {
+    async submit(input: DrawCommand, trace: { correlation_id?: string } = {}): Promise<ShardOutcome> {
       const command = prepareDraw(input, 1);
       return new Promise<ShardOutcome>((resolve, reject) => {
-        queue.push({ command, pixel: command.pixels[0], queued_at: performance.now(), resolve, reject });
+        queue.push({ command, pixel: command.pixels[0], correlation_id: trace.correlation_id, queued_at: performance.now(), resolve, reject });
         schedule();
       });
     },

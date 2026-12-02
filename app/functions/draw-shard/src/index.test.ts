@@ -61,6 +61,8 @@ describe('draw-shard handler', () => {
     expect(response.status).toBe(204);
     expect(open.value).toBe(0);
     expect(submit.mock.calls.at(-1)?.[0]).toMatchObject({ source: 'web', pixels: [{ x: 0, y: 0, color: 2 }] });
+    // The correlation id goes to the batch line (subject §4: a web stroke traced to its write).
+    expect(submit.mock.calls.at(-1)?.[1]).toEqual({ correlation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(recorded.at(-1)).toMatchObject({ type: 'pixel-processed', source: 'web', ignored_pixels: 1 });
     expect(publish).not.toHaveBeenCalled(); // A web pixel has no result event.
   });
@@ -93,6 +95,9 @@ describe('draw-shard handler', () => {
     expect((await send(push())).status).toBe(503);
     expect(lines.join('')).not.toContain('synthetic-secret');
     expect(lines.slice(-3).map((line) => JSON.parse(line).event_type)).toEqual(['draw.shard.invalid', 'draw.shard.invalid', 'draw.shard.failed']);
+    // A failure of a parsed message keeps its correlation id; an unparsed one has none.
+    expect(JSON.parse(lines.at(-1)!).correlation_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.parse(lines.at(-3)!)).not.toHaveProperty('correlation_id');
   });
   it('restricts the path, method and body size', async () => {
     expect((await fetch(`${url}/other`, { signal: AbortSignal.timeout(3000) })).status).toBe(404);

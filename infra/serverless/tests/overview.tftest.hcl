@@ -71,7 +71,11 @@ run "disabled_by_default" {
       length(google_cloud_scheduler_job.overview_tick) == 0 &&
       length(google_storage_bucket_iam_member.tile_reader_overview) == 0 &&
       length(google_service_account_iam_member.tile_reader_signs_as_itself) == 0 &&
-      !contains(keys(module.tile_reader[0].environment_variables), "OVERVIEW_BUCKET")
+      length(google_storage_bucket_iam_member.render_worker_overview) == 0 &&
+      length(google_storage_bucket_iam_member.snapshot_worker_overview) == 0 &&
+      !contains(keys(module.tile_reader[0].environment_variables), "OVERVIEW_BUCKET") &&
+      !contains(keys(module.render_worker[0].environment_variables), "OVERVIEW_BUCKET") &&
+      !contains(keys(module.snapshot_worker[0].environment_variables), "OVERVIEW_BUCKET")
     )
     error_message = "No far-view worker, tick, grant or signing without opt-in."
   }
@@ -134,6 +138,19 @@ run "overview_wires_tick_worker_and_signed_urls" {
       module.tile_reader[0].environment_variables.OVERVIEW_BUCKET == "pixelwar-test-overview"
     )
     error_message = "The tile-reader reads the overview bucket only, and signs as itself only."
+  }
+  assert {
+    condition = (
+      google_storage_bucket_iam_member.render_worker_overview[0].bucket == "pixelwar-test-overview" &&
+      google_storage_bucket_iam_member.render_worker_overview[0].role == "roles/storage.objectViewer" &&
+      google_storage_bucket_iam_member.render_worker_overview[0].member == module.render_worker[0].service_account_member &&
+      google_storage_bucket_iam_member.snapshot_worker_overview[0].bucket == "pixelwar-test-overview" &&
+      google_storage_bucket_iam_member.snapshot_worker_overview[0].role == "roles/storage.objectViewer" &&
+      google_storage_bucket_iam_member.snapshot_worker_overview[0].member == module.snapshot_worker[0].service_account_member &&
+      module.render_worker[0].environment_variables.OVERVIEW_BUCKET == "pixelwar-test-overview" &&
+      module.snapshot_worker[0].environment_variables.OVERVIEW_BUCKET == "pixelwar-test-overview"
+    )
+    error_message = "/get and /snapshot read the far-view pyramid of a large area, in the overview bucket only."
   }
   assert {
     condition = (

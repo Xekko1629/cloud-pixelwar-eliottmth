@@ -5,16 +5,20 @@ import { StoredDataError, createFirestoreRenderStore } from './render';
 
 // Minimal in-memory double of the Firestore calls used by the store.
 function fakeDb(documents: Record<string, Record<string, unknown> | undefined>) {
-  const calls: { where: [string, unknown][]; select: string[] } = { where: [], select: [] };
+  const calls: { where: [string, string, unknown][]; select: string[]; queries: number } = { where: [], select: [], queries: 0 };
   const db = {
     doc: (path: string) => ({ get: async () => ({ data: () => documents[path] }) }),
     collection: (collection: string) => {
+      const filters: [string, string, unknown][] = [];
+      calls.queries += 1;
       const query = {
-        where: (field: string, _op: string, value: unknown) => { calls.where.push([field, value]); return query; },
+        where: (field: string, op: string, value: unknown) => { filters.push([field, op, value]); calls.where.push([field, op, value]); return query; },
         select: (...fields: string[]) => { calls.select = fields; return query; },
         async *stream() {
+          const matches = (data: Record<string, unknown>) => filters.every(([field, op, value]) =>
+            op === 'in' ? (value as unknown[]).includes(data[field]) : data[field] === value);
           for (const [path, data] of Object.entries(documents)) {
-            if (!path.startsWith(`${collection}/`) || !data || !calls.where.every(([field, value]) => data[field] === value)) continue;
+            if (!path.startsWith(`${collection}/`) || !data || !matches(data)) continue;
             yield { id: path.slice(collection.length + 1), data: () => data };
           }
         },
@@ -50,14 +54,15 @@ describe('Firestore render store', () => {
     await expect(createFirestoreRenderStore(fakeDb({ 'config/global': value }).db).config()).rejects.toThrow(StoredDataError);
   });
 
-  it('streams only the tiles of the requested version, with their colours copied', async () => {
+  it('streams only the tiles of the requested version and regions, with their colours copied', async () => {
     const stored = colors(5);
     const { db, calls } = fakeDb({
-      'tile_colors/v2_0_0': { canvas_version: 2, tx: 0, ty: 0, colors: stored },
-      'tile_colors/v1_0_0': { canvas_version: 1, tx: 0, ty: 0, colors: colors() },
+      'tile_colors/v2_0_0': { canvas_version: 2, tx: 0, ty: 0, region: '0_0', colors: stored },
+      'tile_colors/v1_0_0': { canvas_version: 1, tx: 0, ty: 0, region: '0_0', colors: colors() },
+      'tile_colors/v2_16_0': { canvas_version: 2, tx: 16, ty: 0, region: '1_0', colors: colors() },
     });
-    const tiles = await collect(createFirestoreRenderStore(db).tiles(2));
-    expect(calls.where).toEqual([['canvas_version', 2]]);
+    const tiles = await collect(createFirestoreRenderStore(db).tiles(2, { min_cx: 0, min_cy: 0, max_cx: 1, max_cy: 0 }));
+    expect(calls.where).toEqual([['canvas_version', '==', 2], ['region', 'in', ['0_0']]]);
     expect(calls.select).toEqual(['tx', 'ty', 'colors']);
     expect(tiles).toHaveLength(1);
     expect(tiles[0]).toMatchObject({ tx: 0, ty: 0 });
@@ -70,6 +75,17 @@ describe('Firestore render store', () => {
     ['non-integer coordinates', 'tile_colors/v2_0_0', { canvas_version: 2, tx: '0', ty: 0, colors: colors() }],
     ['truncated colours', 'tile_colors/v2_0_0', { canvas_version: 2, tx: 0, ty: 0, colors: Buffer.alloc(10) }],
   ])('refuses %s', async (_case, path, data) => {
-    await expect(collect(createFirestoreRenderStore(fakeDb({ [path]: data }).db).tiles(2))).rejects.toThrow(StoredDataError);
+    const range = { min_cx: 0, min_cy: 0, max_cx: 0, max_cy: 0 };
+    await expect(collect(createFirestoreRenderStore(fakeDb({ [path]: { ...data, region: '0_0' } }).db).tiles(2, range))).rejects.toThrow(StoredDataError);
+  });
+
+  it('queries the regions of a large range by groups of 30, never the whole canvas', async () => {
+    const { db, calls } = fakeDb({});
+    // 8 × 8 regions of 16 × 16 tiles.
+    await collect(createFirestoreRenderStore(db).tiles(2, { min_cx: -64, min_cy: 0, max_cx: 63, max_cy: 127 }));
+    const regions = calls.where.filter(([field]) => field === 'region').map(([, , value]) => value as string[]);
+    expect(regions.map((group) => group.length)).toEqual([30, 30, 4]);
+    expect(regions.flat()).toContain('-4_7');
+    expect(regions.flat()).toContain('3_0');
   });
 });

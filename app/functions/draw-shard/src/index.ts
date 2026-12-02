@@ -41,8 +41,10 @@ export function createDrawShardHandler(options: Options): HttpFunction {
       res.status(413).json({ error: 'Invalid push body size.' }); return;
     }
     open.value += 1;
+    let correlationId: string | undefined;
     try {
       const message = parseShardPush(req.body, options.subscription, options.applicationId);
+      correlationId = message.correlation_id;
       if (options.shard) {
         // A wrong attribute only costs speed (two writers on a zone), never data: the
         // lastUpdateTime preconditions protect the tiles. Warn and draw anyway.
@@ -52,7 +54,8 @@ export function createDrawShardHandler(options: Options): HttpFunction {
           log(write, { severity: 'WARNING', event_type: 'draw.shard.misrouted', message_id: message.message_id, correlation_id: message.correlation_id });
         }
       }
-      const outcome = await options.submit(message.command);
+      // The batch line lists the correlation ids it wrote: a web stroke is traced to its write.
+      const outcome = await options.submit(message.command, { correlation_id: message.correlation_id });
       const result = shardResult(message.command, outcome);
       try { options.record?.(result); } catch { /* Metrics never fail a pixel. */ }
       if (message.discord) {
@@ -68,6 +71,7 @@ export function createDrawShardHandler(options: Options): HttpFunction {
       const invalid = error instanceof InvalidShardMessage || error instanceof DrawProcessingError && error.code === 'invalid_command';
       log(write, {
         severity: 'WARNING', event_type: invalid ? 'draw.shard.invalid' : 'draw.shard.failed',
+        ...(correlationId ? { correlation_id: correlationId } : {}),
         ...(error instanceof InvalidShardMessage ? { reason: error.reason } : {}),
         ...(error instanceof DrawProcessingError ? { reason: error.code } : {}),
       });

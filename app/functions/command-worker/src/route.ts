@@ -19,8 +19,9 @@ export function routeCommand(input: IncomingCommand, permissions: Permissions): 
   };
   const { command } = input;
   const discord = { ...input.discord };
-  // Restrictive snapshot policy, consistent with BOT-02 until the brief is clarified.
-  if ((command.command === 'admin' || command.command === 'snapshot') &&
+  // Only /admin is restricted. /snapshot is open to everyone, as the subject (§3.2) lists it
+  // (02/12/2026): its cost stays bounded by the snapshot-worker (2 instances, 1 render each).
+  if (command.command === 'admin' &&
       !permissions.user_ids.includes(input.actor.uid) && !input.actor.roles.some((role) => permissions.role_ids.includes(role))) {
     return { ...envelope, type: 'command-rejected', payload: { command: command.command, reason: 'unauthorized', discord } };
   }

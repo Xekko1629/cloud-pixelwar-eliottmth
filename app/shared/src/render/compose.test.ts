@@ -230,6 +230,24 @@ describe('composeArea', () => {
     expect(store.requests).toEqual([]);
   });
 
+  it('renders an area of any size from a sparse source, counting only the cells it yields', async () => {
+    const indices = new Uint8Array(256 * 256);
+    indices[0] = RED;
+    const far = { min_x: -1_000_000, min_y: 0, max_x: 1_000_000, max_y: 9 };
+    const level3 = (cells: number): RasterSource => ({
+      scale: 64, side: 256, sparse: true,
+      async *load() { for (let cx = 0; cx < cells; cx += 1) yield { cx, cy: 0, indices }; },
+    });
+
+    const { image, scale } = await composeArea(far, [level3(1)], { maxSide: 4096, maxCells: 4 });
+    expect(scale).toBe(512);
+    expect(image.width).toBe(Math.ceil(2_000_001 / 512));
+    // Grid pixel (0, 0) is image pixel ((0 - min_x) / 512, 0).
+    expect(image.indices[Math.floor(1_000_000 / 512)]).toBe(RED);
+    await expect(composeArea(far, [level3(5)], { maxSide: 4096, maxCells: 4 }))
+      .rejects.toMatchObject({ cells: 5, maxCells: 4 });
+  });
+
   it('rejects unusable sources and malformed cells', async () => {
     const small: Bounds = { min_x: 0, min_y: 0, max_x: 9, max_y: 9 };
     const cell = (cx: number, length: number): RasterSource => ({

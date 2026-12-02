@@ -27,3 +27,11 @@ output "filter" {
   description = "Attribute filter of the subscription; null when it receives every message"
   value       = google_pubsub_subscription.main.filter
 }
+
+output "retry_backoff" {
+  description = "Shortest and longest delay before a refused delivery is retried"
+  value = {
+    minimum = google_pubsub_subscription.main.retry_policy[0].minimum_backoff
+    maximum = google_pubsub_subscription.main.retry_policy[0].maximum_backoff
+  }
+}

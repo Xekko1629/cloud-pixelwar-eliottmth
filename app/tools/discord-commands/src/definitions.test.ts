@@ -24,9 +24,9 @@ describe('command definitions', () => {
     expect([options[2].min_value, options[2].max_value]).toEqual([1, 16]);
   });
 
-  it('restricts admin and snapshot by default without restricting draw/get', () => {
+  it('restricts admin by default, and only admin', () => {
     expect(commandDefinitions(false).map(({ default_member_permissions }) => default_member_permissions))
-      .toEqual([null, null, '0', '0']);
+      .toEqual([null, null, null, '0']);
   });
 
   it('defines every admin subcommand and uses USER rather than a numeric Discord ID', () => {
