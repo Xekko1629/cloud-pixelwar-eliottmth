@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from '@google-cloud/firestore';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDrawProcessor, type DrawCommand } from '@pixelwar/shared/drawing';
+import type { DrawCommand } from '@pixelwar/shared/drawing';
+import { shardDraw } from '../../../testing/shard-draw';
 import { decodeRegionTiles, locatePixel } from '@pixelwar/shared/grid';
 import { testProjectId } from '../../../testing/emulator-environment';
 import { metaBody, regionBody, stateBody } from './responses';
@@ -13,7 +14,7 @@ const db = new Firestore({ projectId: testProjectId });
 const roots: string[] = [];
 let root: string;
 const AUTHOR = { uid: '423456789012345678', name: 'Eliott' };
-const draw = (pixels: DrawCommand['pixels'], author = AUTHOR) => createDrawProcessor(db, { root, now: () => now })({
+const draw = (pixels: DrawCommand['pixels'], author = AUTHOR) => shardDraw(db, { root, now: () => now }, {
   event_id: randomUUID(), occurred_at: new Date(now - 1000).toISOString(), source: 'web', author, pixels,
 });
 
@@ -58,7 +59,7 @@ describe('tile-reader on the Firestore emulator', () => {
     expect(JSON.stringify(body)).not.toContain(AUTHOR.uid);
   });
 
-  it('serves the quota consumed by DATA-02 for the caller', async () => {
+  it('serves the quota reserved for the caller (ADR-0017)', async () => {
     await draw([{ x: 1, y: 1, color: 3 }, { x: 2, y: 1, color: 3 }]);
     await db.doc(`${root}/config/global`).update({ paused: true });
     const rejected = await draw([{ x: 3, y: 1, color: 3 }]);

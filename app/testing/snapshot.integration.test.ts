@@ -3,7 +3,7 @@ import { Firestore } from '@google-cloud/firestore';
 import type { HttpFunction } from '@google-cloud/functions-framework';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { snowflakeTime } from '@pixelwar/shared/discord';
-import { createDrawProcessor } from '@pixelwar/shared/drawing';
+import { shardDraw } from './shard-draw';
 import { SNAPSHOT_RENDER_OPTIONS } from '@pixelwar/shared/render';
 import { createFirestoreRenderStore, renderCanvas } from '@pixelwar/shared/render/canvas';
 import { requestObjectName, snapshotEventId } from '@pixelwar/shared/snapshot';
@@ -39,7 +39,7 @@ describe('/snapshot from the routed command to the posted link (BOT-07a/b)', () 
   it('renders the real drawing, stores it with its request, then posts a signed URL in the deferred answer', async () => {
     const routed = routedCommand('snapshot', {});
     const created = snowflakeTime((routed.payload as { discord: { interaction_id: string } }).discord.interaction_id);
-    await createDrawProcessor(db, { root, now: () => created })({
+    await shardDraw(db, { root, now: () => created }, {
       event_id: randomUUID(), occurred_at: new Date(created).toISOString(), source: 'web',
       author: { uid: '123456789012345678', name: 'Test user' }, pixels: [{ x: 3, y: 1, color: 5 }],
     });

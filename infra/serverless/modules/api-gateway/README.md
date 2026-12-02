@@ -72,7 +72,7 @@ Sur GCP, API Gateway ne limite le débit que par **quotas de consommateur** (`x-
 
 - La clé d'API serait embarquée dans le bundle du frontend, donc publique. Le quota s'appliquerait à cette clé, partagée par tous les utilisateurs (et par un attaquant qui la copie) : c'est un plafond global, pas une limite par utilisateur. Un seul abus bloquerait tout le monde.
 - Discord ne peut pas envoyer d'en-tête personnalisé ; la clé devrait figurer en clair dans l'URL d'interactions, sans apporter d'identification réelle.
-- Le sujet (§3.3) demande une limite **par utilisateur**, 20 pixels/minute par défaut, modifiable par `/admin ratelimit`. Seul le worker la connaît : elle est appliquée dans le `draw-worker`, en transaction Firestore (DATA-03, [docs/rate-limits.md](../../../../docs/rate-limits.md)), pour Discord comme pour le web, puisque l'uid est le même.
+- Le sujet (§3.3) demande une limite **par utilisateur**, 20 pixels/minute par défaut, modifiable par `/admin ratelimit`. Seul le worker la connaît : elle est appliquée par le `quota-reserver`, en transaction Firestore avant la publication (ADR-0017, ADR-0018, [docs/rate-limits.md](../../../../docs/rate-limits.md)), pour Discord comme pour le web, puisque l'uid est le même.
 
 La protection contre les rafales repose donc sur :
 

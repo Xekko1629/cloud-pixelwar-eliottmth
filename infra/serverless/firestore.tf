@@ -97,7 +97,7 @@ output "firestore_database" {
   value       = google_firestore_database.main.name
 }
 
-# Global canvas configuration read by every DATA-02 transaction (draw-worker), the
+# Global canvas configuration read by the draw shards, the quota-reserver, the
 # tile-reader and the admin-worker. Without it every draw fails. Terraform only creates
 # it: /admin pause, clear and size change these fields afterwards, and a later apply
 # must never revert them, hence ignore_changes. To reset it, delete the document and

@@ -1,6 +1,6 @@
 import type { HttpFunction } from '@google-cloud/functions-framework';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { commandFixture, commandPush, commandSubscription, noAdmins } from '../../../testing/command-worker-fixtures';
+import { commandFixture, commandPush, commandSubscription, grantingShards, noAdmins } from '../../../testing/command-worker-fixtures';
 import { testApplication } from '../../../testing/discord-proxy-fixtures';
 import { createCommandWorkerHandler, drawFromEnv, handleCommandWorker } from './index';
 import { MAX_PUSH_BYTES } from './message';
@@ -8,7 +8,7 @@ import { MAX_PUSH_BYTES } from './message';
 function setup(changes: Partial<Parameters<typeof createCommandWorkerHandler>[0]> = {}) {
   const publish = vi.fn().mockResolvedValue('confirmed');
   const write = vi.fn();
-  const handler = createCommandWorkerHandler({ applicationId: testApplication, subscription: commandSubscription, permissions: noAdmins, publish, write, ...changes });
+  const handler = createCommandWorkerHandler({ applicationId: testApplication, subscription: commandSubscription, permissions: noAdmins, publish, write, draw: grantingShards(), ...changes });
   const res = { status: vi.fn(), json: vi.fn(), send: vi.fn(), set: vi.fn() };
   res.status.mockReturnValue(res); res.set.mockReturnValue(res);
   const invoke = async (body: unknown = commandPush(), request = {}) => handler({
@@ -167,6 +167,10 @@ describe('command worker with the draw shards (ADR-0018)', () => {
     const unconfigured = setup({ draw: { shards: 4 } });
     await unconfigured.invoke();
     expect(unconfigured.res.status).toHaveBeenCalledWith(503);
+    const noShards = setup({ draw: undefined });
+    await noShards.invoke();
+    expect(noShards.res.status).toHaveBeenCalledWith(503);
+    expect(noShards.publish).not.toHaveBeenCalled();
   });
   it('reads the shards and the reserver from the environment, the shards only when valid', () => {
     expect(drawFromEnv({})).toBeUndefined();

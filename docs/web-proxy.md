@@ -18,9 +18,10 @@ Il n'écrit pas Firestore et ne le lit pas. Le quota est réservé **une fois pa
 requête** par `quota-reserver`, appelé avec un ID token du compte de service
 `web-proxy` (variable `QUOTA_RESERVER_URL`) : seuls les **N premiers** pixels de la
 requête sont accordés et publiés. La pause, la taille courante de la grille et
-l'ordre des pixels restent appliqués par le `draw-worker` dans la transaction
-DATA-02 ([drawing-transactions.md](drawing-transactions.md)), qui ne recompte pas
-le quota d'un pixel web.
+la règle last-write-wins restent appliquées par le `draw-shard-<i>` qui possède la
+région du pixel ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)) ; il ne
+compte aucun quota. Chaque message porte l'attribut `shard` (`DRAW_SHARDS`), sans
+lequel aucun abonnement de shard ne le reçoit : sans `DRAW_SHARDS`, le proxy répond `503`.
 
 ## Authentification
 
@@ -163,7 +164,7 @@ npx vitest run functions/web-proxy shared/src/gateway
 
 Les tests couvrent la validation du lot, l'identité, le CORS, l'échec de
 publication, le passage par le vrai Functions Framework, et le contrat avec le
-`draw-worker` : le message publié est accepté par son parseur réel.
+`draw-shard` : le message publié est accepté par son parseur réel.
 
 ## Reste à faire avant la validation dev
 

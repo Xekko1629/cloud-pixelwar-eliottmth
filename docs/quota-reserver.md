@@ -7,9 +7,9 @@ Fonction HTTP `app/functions/quota-reserver`, déployée par
 ## Rôle
 
 `web-proxy` l'appelle **une fois par requête** `POST /api/pixels`, avant de publier,
-pour réserver le quota de la requête. Le `draw-worker` ne recompte plus le quota d'un
-pixel web : ses transactions n'écrivent plus `users/{uid}` quand le pixel est
-accepté, ce qui supprime la contention mesurée le 27/11
+pour réserver le quota de la requête ; le `command-worker` l'appelle aussi pour le pixel
+d'un `/draw` (ADR-0018). Les `draw-shard-<i>` ne comptent aucun quota : ils n'écrivent
+`users/{uid}` que pour le dernier refus, ce qui évite la contention mesurée le 27/11
 ([débit](draw-throughput.md)).
 
 ## Accès
@@ -65,8 +65,8 @@ avec les reprises rapides de `runDrawTransaction` :
 
 ## Ce qui n'est pas remboursé
 
-Un pixel accordé puis refusé par le `draw-worker` (pause activée entre-temps, pixel
-trop vieux, hors de la toile) ou parti en DLQ garde son quota consommé (ADR-0017).
+Un pixel accordé puis refusé par son shard (pause activée entre-temps, pixel
+trop vieux, hors de la toile, tuile pleine) ou parti en DLQ garde son quota consommé (ADR-0017).
 
 ## Tests
 

@@ -1,8 +1,8 @@
 import type { DrawResult } from '@pixelwar/shared/drawing';
 import type { DrawResultEvent } from '@pixelwar/shared/events';
-import { parseDrawPush } from '../functions/draw-worker/src/message';
-import { resultEvent } from '../functions/draw-worker/src/result';
-import { discordDrawEvent, drawPush, drawSubscription, processedResult, webDrawEvent } from './draw-worker-fixtures';
+import { resultEvent } from '@pixelwar/shared/drawing/result';
+import { parseShardPush } from '../functions/draw-shard/src/message';
+import { discordDrawEvent, drawPush, drawSubscription, processedResult, webDrawEvent } from './draw-fixtures';
 import { testApplication, testNow } from './discord-proxy-fixtures';
 
 export const notifierNow = testNow + 2000;
@@ -12,10 +12,10 @@ export const notifierSubscriptions = {
 };
 export function notificationEvent(type: DrawResultEvent['type'] = 'pixel-processed', source: 'web' | 'discord' = 'discord', reason: DrawResult['reason'] = 'paused') {
   const input = source === 'discord' ? discordDrawEvent() : webDrawEvent();
-  const parsed = parseDrawPush(drawPush(input), drawSubscription, testApplication);
+  const parsed = parseShardPush(drawPush(input), drawSubscription, testApplication);
   let result: DrawResult = { ...processedResult(parsed.command), processed_at: new Date(Date.parse(parsed.command.occurred_at) + 1000).toISOString() };
   if (type === 'pixel-rejected') result = { ...result, type, reason, applied_pixels: 0, ignored_pixels: 0, regions: [] };
-  return resultEvent(result, parsed.command, parsed.attributes.correlation_id, parsed.discord);
+  return resultEvent(result, parsed.command, parsed.correlation_id, parsed.discord);
 }
 export function notifierPush(event: unknown = notificationEvent()) {
   const typed = event as DrawResultEvent | null;

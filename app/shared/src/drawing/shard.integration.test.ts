@@ -4,7 +4,6 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { testProjectId } from '../../../testing/emulator-environment';
 import { compareEvents, decodeDelta, locatePixel, tileId, type DrawPixel } from '../grid';
 import type { DrawCommand } from './command';
-import { createGroupDrawProcessor } from './group';
 import { createShardWriter, type ShardBatchEvent, type ShardOptions } from './shard';
 
 const db = new Firestore({ projectId: testProjectId });
@@ -169,16 +168,6 @@ describe('draw-shards writer on the Firestore emulator', () => {
     const results = await Promise.all([writer().submit(pixel({ x: 70, y: 0, color: 5 })), writer(b).submit(pixel({ x: 71, y: 0, color: 6 }))]);
     expect(results).toMatchObject([{ type: 'applied' }, { type: 'applied' }]);
     expect((await colorsOf(1, 0)).slice(6, 8)).toEqual([5, 6]);
-  });
-
-  it('writes tiles that the existing draw path reads and extends (same documents)', async () => {
-    await writer().submit(pixel({ x: 0, y: 0, color: 4 }, now - 5000));
-    const group = createGroupDrawProcessor(db, { root, now: () => now, reserved_sources: ['web'] });
-    const [result] = await group([pixel({ x: 1, y: 0, color: 7 })]);
-    expect(result.type).toBe('pixel-processed');
-    // And back: the shard reads the tile the transaction wrote.
-    expect(await writer().submit(pixel({ x: 2, y: 0, color: 8 }))).toMatchObject({ type: 'applied' });
-    expect((await colorsOf(0, 0)).slice(0, 3)).toEqual([4, 7, 8]);
   });
 
   it('acknowledges refusals without writing: pause and bounds', async () => {

@@ -1,5 +1,7 @@
 # Déploiement dev du parcours `/draw` (SRV-05)
 
+> **Historique.** Ce document garde le premier déploiement du parcours `/draw` et sa checklist. Depuis le 02/12/2026, le `draw-worker`, le topic `pixel-draw` et les documents `processed_events` sont remplacés par les `draw-shard-<i>` et le topic `pixel-draw-web` : voir [ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md) et `app/functions/draw-shard/README.md`.
+
 Première des trois étapes de déploiement dev : `/draw` sur Discord, puis le web
 (`web-proxy`, `tile-reader`), puis l'administration (`admin-worker`). Chaque étape
 est testée à la main en dev avant la suivante.

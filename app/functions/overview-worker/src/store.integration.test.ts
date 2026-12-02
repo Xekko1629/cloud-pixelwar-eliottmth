@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Firestore } from '@google-cloud/firestore';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import { createDrawProcessor } from '@pixelwar/shared/drawing';
+import { shardDraw } from '../../../testing/shard-draw';
 import { overviewObjectName } from '@pixelwar/shared/overview';
 import { decodeIndexedPng } from '@pixelwar/shared/render';
 import { testProjectId } from '../../../testing/emulator-environment';
@@ -29,7 +29,7 @@ function memoryBucket() {
   };
   return { bucket, objects };
 }
-const draw = (x: number, y: number, color: number, at = now) => createDrawProcessor(db, { root, now: () => at })({
+const draw = (x: number, y: number, color: number, at = now) => shardDraw(db, { root, now: () => at }, {
   event_id: randomUUID(), occurred_at: new Date(at).toISOString(), source: 'web',
   author: { uid: '123456789012345678', name: 'Test user' }, pixels: [{ x, y, color }],
 });

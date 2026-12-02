@@ -25,7 +25,7 @@ son seul auteur.
 | `/admin size width height` | `config/global.size = { width, height }` (10 000 à 10⁹) | « Grille bornée à … » |
 
 Les autres champs de `config/global` sont préservés (mise à jour ciblée). Le
-`draw-worker` lit ces valeurs dans sa transaction DATA-02 : la pause, la taille
+les `draw-shard-<i>` (cache de quelques secondes) et le `quota-reserver` lisent ces valeurs : la pause, la taille
 et la version s'appliquent au dessin suivant, sur Discord comme sur le web.
 
 - **`ratelimit`** n'écrit que la limite personnelle : le compteur `users/{uid}` et

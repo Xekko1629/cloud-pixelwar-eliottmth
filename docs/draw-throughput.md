@@ -18,13 +18,16 @@ reste OBS-05a (k6 ou Locust), qui peut reprendre ce protocole.
 ## Outil
 
 `app/tools/loadtest/` envoie des tracés sur `POST /api/pixels` par la gateway,
-comme le navigateur, puis relit les logs `draw.result.published` du `draw-worker`.
+comme le navigateur, puis relit les lignes `draw.shard.batch` des `draw-shard-<i>`.
+Jusqu'au 02/12, il relisait les logs `draw.result.published` du `draw-worker`
+(supprimé, ADR-0018) : les commandes `report` et `--topic pixel-draw` des mesures
+ci-dessous n'existent plus.
 
 ```sh
 cd app
 npm run loadtest -- send --strokes 1 --pixels 500 --x 15000 --y 15000 --out ~/pixelwar-loadtest/run-500.json
-# Attendre que l'abonnement draw-worker soit vide, puis lancer la commande gcloud affichée.
-npm run loadtest -- report --run ~/pixelwar-loadtest/run-500.json --logs ~/pixelwar-loadtest/logs-500.json
+# Attendre que les abonnements draw-shard-<i> soient vides, puis lancer la commande gcloud affichée.
+npm run loadtest -- shard-report --run ~/pixelwar-loadtest/run-500.json --logs ~/pixelwar-loadtest/logs-500.json
 ```
 
 - Tous les tracés partent en même temps, comme plusieurs navigateurs.
@@ -95,8 +98,10 @@ utilisateurs répartis sur la toile, pour mesurer la montée en charge du
 `draw-worker` (§4 du sujet).
 
 ```
-loadtest publish ──► Pub/Sub pixel-draw ──► draw-worker ──► Firestore
+loadtest publish ──► Pub/Sub pixel-draw-web (attribut shard) ──► draw-shard-<i> ──► Firestore
 ```
+
+(Mesures du 27 au 29/11 : `pixel-draw` et `draw-worker`, supprimés depuis.)
 
 - **Ce qui est court-circuité :** la gateway, la session OAuth, le `web-proxy` et le
   `quota-reserver`. Les pixels sont des événements `web` au format exact du
@@ -121,10 +126,10 @@ Lancement, par Benjamin, avec son identité (`gcloud auth application-default lo
 
 ```sh
 cd app
-npm run loadtest -- plan --project cloud-pixelwar-dev --accounts 100 --pixels 80 --rate 150 --x 20000 --y 20000 --spread 64
-npm run loadtest -- publish --project cloud-pixelwar-dev --accounts 100 --pixels 80 --rate 150 --x 20000 --y 20000 --spread 64 --out ~/pixelwar-loadtest/multi-5.json
-# File vide, puis la commande gcloud affichée, puis :
-npm run loadtest -- report --run ~/pixelwar-loadtest/multi-5.json --logs ~/pixelwar-loadtest/logs-multi-5.json
+npm run loadtest -- plan --project cloud-pixelwar-dev --accounts 100 --pixels 80 --rate 150 --x 20000 --y 20000 --spread 64 --shards 8
+npm run loadtest -- publish --project cloud-pixelwar-dev --accounts 100 --pixels 80 --rate 150 --x 20000 --y 20000 --spread 64 --shards 8 --out ~/pixelwar-loadtest/multi-5.json
+# Files vides, puis la commande gcloud affichée, puis :
+npm run loadtest -- shard-report --run ~/pixelwar-loadtest/multi-5.json --logs ~/pixelwar-loadtest/logs-multi-5.json
 ```
 
 Paliers : 2, 5 et 10 instances (`--max-instances`, à refaire après chaque Deploy),
@@ -180,7 +185,7 @@ supprimé à 14:19:52 (`gcloud pubsub subscriptions seek`).
 ## Expérience draw-shards (01/12, dev)
 
 Décision et limites : [ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md).
-Outil : `npm run loadtest -- publish ... --topic pixel-draw-web --shards N`, puis
+Outil : `npm run loadtest -- publish ... --shards N` (alors avec `--topic pixel-draw-web`), puis
 `loadtest shard-report` sur les lignes `draw.shard.batch` de tous les `draw-shard-i`.
 Run files et logs : `~/pixelwar-loadtest/` (`shard-hot-1`, `shards4-dispersed`,
 `site-bloc-logs`, `top4-a`, `top4-b`, `top4-logs`).

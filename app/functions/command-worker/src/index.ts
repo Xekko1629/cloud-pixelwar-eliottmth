@@ -1,6 +1,7 @@
 import type { HttpFunction } from '@google-cloud/functions-framework';
 import { createFunctionTelemetry, type FunctionTelemetry } from '@pixelwar/shared/observability/function';
-import { shardCount, shardedDraw, type ShardedDrawSettings } from './draw';
+import { shardCount } from '@pixelwar/shared/grid';
+import { shardedDraw, type ShardedDrawSettings } from './draw';
 import { InvalidCommand, MAX_PUSH_BYTES, parsePush, record, snowflake } from './message';
 import { createEventPublisher, type PublishEvent } from './publisher';
 import { createQuotaClient } from './quota';
@@ -11,7 +12,7 @@ interface Options {
   subscription?: string;
   permissions?: Permissions;
   publish?: PublishEvent;
-  /** Draw shards on (ADR-0018): Discord pixels reserve their quota and carry `shard`. */
+  /** Draw shards (ADR-0018): Discord pixels reserve their quota and carry `shard`. Missing: /draw answers 503. */
   draw?: ShardedDrawSettings;
   write?: (line: string) => void;
   telemetry?: FunctionTelemetry;
@@ -39,8 +40,9 @@ export function createCommandWorkerHandler(options: Options): HttpFunction {
       await telemetry.message('discord-command', attributes, async (operation) => {
         let event: Parameters<PublishEvent>[0] = routeCommand(command, permissions);
         let attributes: Parameters<PublishEvent>[1] = operation.attributes();
-        if (event.type === 'pixel-draw' && options.draw) {
+        if (event.type === 'pixel-draw') {
           operation.outcome('error', 'processing');
+          if (!options.draw) throw new Error('Draw shards unavailable');
           const draw = await shardedDraw(event, options.draw);
           if (draw.type === 'rejected') {
             operation.drawResult(draw.result);

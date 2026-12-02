@@ -4,12 +4,13 @@
 # the attribute `shard`; one filtered subscription per shard delivers it to its owner, which
 # keeps its tiles in memory and writes them in batches (app/shared/src/drawing/shard.ts). The
 # quota of a Discord pixel is reserved by the command-worker through the quota-reserver, as
-# for the web (ADR-0017); the shard publishes its result for the discord-notifier. Dev only
-# for now. Turning the flag off (or changing the count) deletes subscriptions and their queues:
-# wait for empty backlogs first.
+# for the web (ADR-0017); the shard publishes its result for the discord-notifier. The only
+# draw path since the draw-worker was removed. Changing draw_shard_count moves regions between
+# shards and deletes subscriptions with their queues: wait for empty backlogs first.
 locals {
-  # The quota-reserver exists with the web API (quota-path.tf): Discord pixels need it here.
-  draw_shards_enabled  = var.enable_draw_shards && var.environment == "dev" && local.discord_delivery_enabled && local.web_api_enabled
+  # Push delivery (Pub/Sub agent, token grants) and the quota-reserver of the web API
+  # (quota-path.tf), which counts web and Discord pixels.
+  draw_shards_enabled  = local.discord_delivery_enabled && local.web_api_enabled
   pixel_draw_web_topic = "pixel-draw-web"
   draw_shard_indexes   = local.draw_shards_enabled ? toset([for index in range(var.draw_shard_count) : tostring(index)]) : toset([])
   draw_shard_push_invokers = {
@@ -17,8 +18,8 @@ locals {
   }
 }
 
-# New topic, new contract (pixel-draw + the `shard` attribute): the filter of an existing
-# subscription is immutable, and the draw-worker parser refuses any other attribute.
+# Contract of pixel-draw (docs/events.md) plus the attribute `shard`, on which each
+# subscription filters (a filter is immutable: changing it recreates the subscription).
 module "pixel_draw_web" {
   source = "./modules/pubsub-topic"
   count  = local.draw_shards_enabled ? 1 : 0
@@ -72,7 +73,7 @@ module "draw_shard" {
     # Checks the routing: a misrouted pixel is logged (draw.shard.misrouted) and still drawn.
     DRAW_SHARDS      = tostring(var.draw_shard_count)
     DRAW_SHARD_INDEX = each.key
-    # Result of a Discord pixel, for the discord-notifier (the draw-worker's topics).
+    # Result of a Discord pixel, for the discord-notifier.
     PIXEL_PROCESSED_TOPIC = local.pixel_processed_topic
     PIXEL_REJECTED_TOPIC  = local.pixel_rejected_topic
   }
@@ -115,7 +116,8 @@ module "draw_shard_subscription" {
   pubsub_agent_member           = local.pubsub_agent_member
   # A push waits for its batch, about 1 s; above the 60 s timeout of the function.
   ack_deadline_seconds = 90
-  # Every 429 counts as a delivery (draw-path.tf): same margin as the draw-worker.
+  # Every 429 or push refusal counts as a delivery (ADR-0018, limit 1): 20 attempts with a
+  # 10-60 s backoff outlive a 15-minute Discord token; the pixel is still drawn.
   max_delivery_attempts = 20
   labels                = local.labels
 

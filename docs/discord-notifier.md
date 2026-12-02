@@ -12,12 +12,12 @@ Il complète le parcours applicatif suivant, sans modifier le proxy Q2 :
 
 ```text
 /draw → discord-proxy → discord-command → command-worker
-      → pixel-draw → draw-worker / DATA-02
+      → (quota-reserver) → pixel-draw-web → draw-shard-<i>
       → pixel-processed ou pixel-rejected → discord-notifier
       → PATCH de la réponse Discord d'origine
 ```
 
-Les contrats de résultat sont ceux de [DRAW-02](draw-worker.md), exposés par
+Les contrats de résultat sont ceux de [docs/events.md](events.md) (section 3.3), publiés par les shards ou, pour un refus de quota, par le `command-worker` ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)), exposés par
 `@pixelwar/shared/events`. Leur revue ARCH-03 reste nécessaire avant raccordement
 cloud. Les résultats admin sont envoyés par l'`admin-worker` lui-même, les rendus
 et snapshots par leurs workers.

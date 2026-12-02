@@ -45,92 +45,66 @@ override_data {
   }
 }
 
-run "disabled_by_default" {
+run "no_shard_without_the_web_api" {
   command = plan
+  variables { enable_web_api = false }
 
   assert {
     condition = (
       length(module.pixel_draw_web) == 0 && length(module.draw_shard) == 0 && length(module.draw_shard_source) == 0 &&
       length(module.draw_shard_subscription) == 0 && length(google_project_iam_member.draw_shard_firestore) == 0 &&
+      length(google_cloud_run_service_iam_member.quota_reserver_command_worker) == 0 &&
       length([for key in keys(google_service_account_iam_member.push_token_creator) : key if startswith(key, "draw_shard")]) == 0
     )
-    error_message = "No draw-shards resource without opt-in."
-  }
-  assert {
-    condition     = module.draw_worker_subscription[0].filter == null
-    error_message = "The draw-worker subscription keeps receiving every pixel-draw message."
+    error_message = "The shards need the quota-reserver of the web API, which counts web and Discord pixels."
   }
   assert {
     condition = (
-      module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw" &&
-      !contains(keys(module.web_proxy[0].environment_variables), "DRAW_SHARDS")
+      length(setintersection(keys(module.command_worker[0].environment_variables), ["PIXEL_DRAW_TOPIC", "DRAW_SHARDS", "QUOTA_RESERVER_URL", "PIXEL_REJECTED_TOPIC"])) == 0 &&
+      length(module.pixel_processed[0].publishers) == 0 && length(module.pixel_rejected[0].publishers) == 0 &&
+      !contains(keys(google_monitoring_alert_policy.application), "draw_shard_push_refusals")
     )
-    error_message = "Flag off: the web-proxy publishes on pixel-draw exactly as before."
-  }
-  assert {
-    condition = (
-      module.command_worker[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw" &&
-      length(setintersection(keys(module.command_worker[0].environment_variables), ["DRAW_SHARDS", "QUOTA_RESERVER_URL", "PIXEL_REJECTED_TOPIC"])) == 0 &&
-      length(google_cloud_run_service_iam_member.quota_reserver_command_worker) == 0 &&
-      join(",", module.pixel_processed[0].publishers) == "draw_worker" && join(",", module.pixel_rejected[0].publishers) == "draw_worker"
-    )
-    error_message = "Flag off: Discord pixels go to the draw-worker exactly as before."
-  }
-}
-
-run "dev_only" {
-  command = plan
-  variables {
-    enable_draw_shards = true
-    environment        = "prd"
-  }
-  assert {
-    condition     = length(module.draw_shard) == 0 && length(module.pixel_draw_web) == 0
-    error_message = "The experiment never reaches prd, even with the flag."
-  }
-  assert {
-    condition     = module.web_proxy[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw"
-    error_message = "In prd, web pixels stay on pixel-draw."
+    error_message = "Without shards, /draw has no topic (503, Pub/Sub keeps the command) and nobody publishes results."
   }
 }
 
 run "needs_the_draw_delivery" {
   command = plan
   variables {
-    enable_draw_shards      = true
     enable_discord_delivery = false
     enable_web_api          = false # Itself requires the delivery (gateway-backends.tf).
   }
   assert {
-    condition     = length(module.draw_shard) == 0
+    condition     = length(module.draw_shard) == 0 && length(module.pixel_draw_web) == 0
     error_message = "draw-shard reuses the Pub/Sub agent and push grants of the /draw delivery."
   }
 }
 
-run "needs_the_quota_reserver" {
+run "prd_gets_its_sixteen_shards" {
   command = plan
   variables {
-    enable_draw_shards = true
-    enable_web_api     = false
+    environment      = "prd"
+    draw_shard_count = 16
   }
   assert {
-    condition     = length(module.draw_shard) == 0 && module.command_worker[0].environment_variables.PIXEL_DRAW_TOPIC == "pixel-draw"
-    error_message = "Discord pixels reserve their quota through the quota-reserver, which comes with the web API."
+    condition = (
+      length(module.draw_shard) == 16 && length(module.draw_shard_subscription) == 16 &&
+      module.draw_shard_subscription["15"].filter == "attributes.shard = \"15\"" &&
+      module.web_proxy[0].environment_variables.DRAW_SHARDS == "16" &&
+      module.command_worker[0].environment_variables.DRAW_SHARDS == "16"
+    )
+    error_message = "prd runs the same draw path as dev, with its own shard count (prd.tfvars)."
   }
 }
 
-run "refuse_more_than_eight_shards" {
+run "refuse_more_than_sixteen_shards" {
   command = plan
-  variables {
-    enable_draw_shards = true
-    draw_shard_count   = 9
-  }
+  variables { draw_shard_count = 17 }
   expect_failures = [var.draw_shard_count]
 }
 
 run "four_shards_fed_by_pixel_draw_web" {
   command = apply
-  variables { enable_draw_shards = true }
 
   assert {
     condition = (
@@ -143,7 +117,7 @@ run "four_shards_fed_by_pixel_draw_web" {
         contains(keys(google_service_account_iam_member.push_token_creator), "draw_shard_${index}")
       )])
     )
-    error_message = "One push subscription per shard on the new topic, each with its own token grant."
+    error_message = "One push subscription per shard on pixel-draw-web, each with its own token grant."
   }
   assert {
     condition = alltrue([for index in ["0", "1", "2", "3"] : (
@@ -180,19 +154,24 @@ run "four_shards_fed_by_pixel_draw_web" {
   }
   assert {
     condition = (
-      join(",", module.pixel_processed[0].publishers) == "draw_shard_0,draw_shard_1,draw_shard_2,draw_shard_3,draw_worker" &&
-      join(",", module.pixel_rejected[0].publishers) == "command_worker,draw_shard_0,draw_shard_1,draw_shard_2,draw_shard_3,draw_worker"
+      join(",", module.pixel_processed[0].publishers) == "draw_shard_0,draw_shard_1,draw_shard_2,draw_shard_3" &&
+      join(",", module.pixel_rejected[0].publishers) == "command_worker,draw_shard_0,draw_shard_1,draw_shard_2,draw_shard_3"
     )
-    error_message = "The shards publish the results of Discord pixels; the command-worker its quota refusals."
+    error_message = "The shards publish the results of Discord pixels; the command-worker its quota refusals. No draw-worker any more."
+  }
+  assert {
+    condition = (
+      strcontains(google_monitoring_alert_policy.application["draw_shard_push_refusals"].conditions[0].condition_prometheus_query_language[0].query, "subscription_push_request_count") &&
+      strcontains(google_monitoring_alert_policy.application["draw_shard_push_refusals"].conditions[0].condition_prometheus_query_language[0].query, "response_class!=\"ack\"") &&
+      strcontains(google_monitoring_alert_policy.application["draw_shard_push_refusals"].conditions[0].condition_prometheus_query_language[0].query, "subscription_id=~\"draw-shard-[0-9]+\"")
+    )
+    error_message = "Push refusals to a shard are only visible in Pub/Sub (ADR-0018, limits 1 and 6): they alert."
   }
 }
 
 run "one_shard_receives_its_shard_only" {
   command = plan
-  variables {
-    enable_draw_shards = true
-    draw_shard_count   = 2
-  }
+  variables { draw_shard_count = 2 }
   assert {
     condition = (
       length(module.draw_shard) == 2 &&

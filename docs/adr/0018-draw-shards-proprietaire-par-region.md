@@ -23,12 +23,12 @@
 
 - La grille est découpée en régions de 1 024 × 1 024 px (256 tuiles). Chaque région a un
   propriétaire fixe : `drawShardOf = FNV-1a(regionId) % N`
-  (`app/shared/src/grid/shard-routing.ts`), avec N de 1 à 8 en Terraform.
+  (`app/shared/src/grid/shard-routing.ts`), avec N de 1 à 16 en Terraform (8 en dev, 16 en prd).
 - Le `web-proxy` publie chaque pixel web sur un **nouveau topic** `pixel-draw-web`, avec
   l'attribut `shard`. Un abonnement push **filtré** par shard (`attributes.shard = "i"`)
   le livre au service `draw-shard-i` (`max_instances = 1`, concurrence 1 000).
-- Discord passe aussi par les shards quand le flag est actif (section 4) : un seul
-  flag bascule le web et Discord ensemble.
+- Le `command-worker` publie de la même façon le pixel d'un `/draw` (section 4). Les shards
+  sont le seul chemin d'écriture : le `draw-worker` et le topic `pixel-draw` sont supprimés.
 
 ### 2. Écriture par lots, en mémoire
 
@@ -51,11 +51,15 @@
   de la limite de 1 Mio par document).
 - Une DLQ par shard après 20 livraisons.
 
-### 4. Discord derrière le même flag (02/12/2026)
+### 4. Discord, puis bascule complète (02/12/2026)
 
-Les shards remplacent le `draw-worker` pour tous les pixels. Bascule en deux PR : celle-ci
-fait passer Discord par les shards derrière `enable_draw_shards` ; la suivante supprimera
-le `draw-worker`, `processed_events`, le topic `pixel-draw` et le flag.
+Les shards remplacent le `draw-worker` pour tous les pixels, en deux PR : la première fait
+passer Discord par les shards derrière `enable_draw_shards` ; la seconde supprime le
+`draw-worker`, son code partagé (transaction DATA-02, commit groupé, `processed_events`),
+le topic `pixel-draw` et le flag, et étend les shards à prd. Les pixels encore en file sur
+`pixel-draw` au moment de l'apply sont perdus (choix assumé : trafic de démo faible). Les
+réglages TTL de `processed_events` restent 15 jours, le temps que ses derniers documents
+expirent.
 
 - **Quota** : le `command-worker` réserve le pixel auprès du `quota-reserver`
   (`reservation_id` = `event_id` de la commande, comme ADR-0017 pour le web). Accordé :
@@ -63,18 +67,39 @@ le `draw-worker`, `processed_events`, le topic `pixel-draw` et le flag.
   publie lui-même le `pixel-rejected` (`rate_limit` ou `paused`), avec le
   `canvas_version` que renvoie désormais le `quota-reserver`.
 - **Résultat** : après le commit du lot, le shard publie `pixel-processed` ou
-  `pixel-rejected` pour un pixel Discord, au même format que le `draw-worker`
+  `pixel-rejected` pour un pixel Discord, au même format que l'ancien `draw-worker`
   (`event_id` et `result_id` stables). Échec de publication : `503`, Pub/Sub relivre.
 - **`last_rejection`** : écrit au mieux par le shard, une fois par utilisateur et par lot
   (le refus le plus récent), hors du commit des tuiles.
 - **Métriques** : le shard émet `pixelwar.draw.result_pixels` et `pixelwar.draw.result_age`
-  avec les mêmes noms et attributs que le `draw-worker`, une fois par pixel, exportées au
+  avec les mêmes noms et attributs que l'ancien `draw-worker`, une fois par pixel, exportées au
   plus toutes les 10 s.
 - **Nouveau motif** `tile_full` côté `discord-notifier` (tuile proche de 1 Mio).
-- **Grafana** : non modifié ici. Les panneaux File, Refus et Instances filtrent sur
-  `draw-worker` et ne voient pas les shards ; les métriques OTel ci-dessus, si. La PR de
-  suppression remplacera `="draw-worker"` par `=~"draw-worker|draw-shard-.*"` dans le
-  tableau de bord.
+- **Grafana** : les 4 requêtes des panneaux File, Refus et Instances passent de
+  `="draw-worker"` à `=~"draw-worker|draw-shard-.*"` (l'historique reste visible) ; les
+  métriques OTel ci-dessus sont reprises à l'identique.
+- **Alerte** : « Livraisons push refusées vers un draw-shard », sur `push_request_count`
+  hors `ack`, plus de 1 par seconde sur 5 minutes pendant 2 minutes (limites n° 1 et 6).
+
+### 5. Nombre de shards : estimation (02/12/2026, non mesurée au-delà de 4)
+
+Hypothèses : un shard plafonne à ≈ 760 px/s (pic du 01/12) et tient ≈ 335 px/s en régime
+dispersé ; un pixel coûte ≈ 2 écritures Firestore en dispersé (≈ 0,18 $ les 100 000) ; un
+message de ≈ 1 Ko est facturé à la publication et **une fois par abonnement**, filtré ou
+non (40 $/Tio) ; Cloud Run ≈ 0,40 $ par million de requêtes. Avec R régions actives, le
+nombre moyen de shards occupés vaut N × (1 − (1 − 1/N)^R).
+
+| N | Débit, beaucoup de régions actives | Débit, 20 régions actives | Coût par million de pixels |
+| --- | --- | --- | --- |
+| 4 | 1 300 à 3 000 px/s (mesuré) | identique | ≈ 4,2 $ |
+| 8 | 2 700 à 6 100 px/s | 2 500 à 5 700 px/s | ≈ 4,4 $ |
+| 16 | 5 400 à 12 000 px/s | 3 900 à 8 800 px/s | ≈ 4,7 $ |
+| 50 | 17 000 à 38 000 px/s | 5 600 à 12 600 px/s | ≈ 5,9 $ |
+
+Au repos, N ne coûte rien (0 instance). Au-delà de 16, le gain dépend du nombre de régions
+actives et de Firestore (limite n° 4), pour un coût par pixel qui monte avec N à cause de
+Pub/Sub : la limite est fixée à 16 en Terraform, la valeur de prd. Vérification prévue :
+mesurer 8 et 16 shards en dev.
 
 ## Résultats (dev, 01/12/2026)
 
@@ -122,6 +147,10 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
    le commit de son pixel est jugée « ignorée » (pas plus récente que le pixel stocké).
    La réponse Discord peut alors dire « ignoré » au lieu de « appliqué ». Le pixel et le
    quota restent exacts (testé sur émulateur).
+10. **Coût Pub/Sub proportionnel à N** : un message est facturé une fois par abonnement,
+    y compris par ceux dont le filtre l'écarte. Un topic par shard
+    (`pixel-draw-web-<i>`, publication directe) le garderait constant ; non retenu pour
+    l'échéance (section 5).
 
 ## Options écartées
 
@@ -145,9 +174,10 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
   fonction push qui retombe à 0 instance.
 - Nouvelles ressources par shard (service, abonnement filtré, DLQ, comptes de service,
   IAM) : ≈ 14 ressources Terraform chacun.
-- Le parcours est derrière `enable_draw_shards` (dev uniquement) ; le couper rend au
-  `web-proxy` le topic `pixel-draw`.
+- Les shards sont le seul chemin d'écriture, en dev et en prd ; ils existent avec la
+  livraison Pub/Sub et l'API web (le `quota-reserver`). Sans eux, `/draw` répond `503`.
 - Le `command-worker` appelle le `quota-reserver` (`run.invoker`) et publie sur
   `pixel-rejected` ; les shards publient sur `pixel-processed` et `pixel-rejected`.
-- Avant la prod : alertes sur les DLQ et sur `push_request_count` des abonnements des
-  shards, suppression du `draw-worker` (seconde PR) et requêtes Grafana élargies.
+- Plus de déduplication stockée : l'idempotence repose sur last-write-wins (limite n° 9).
+- L'outil de charge ne publie plus que sur `pixel-draw-web` (`--shards` obligatoire) ;
+  le rapport par pixel du `draw-worker` est supprimé au profit de `shard-report`.

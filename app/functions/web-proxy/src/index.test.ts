@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { HttpFunction } from '@google-cloud/functions-framework';
-import { parseDrawPush } from '../../draw-worker/src/message';
+import { parseShardPush } from '../../draw-shard/src/message';
 import type { Reservation } from '@pixelwar/shared/drawing';
 import { createWebProxyHandler, handleWebProxy } from './index';
 
@@ -69,23 +69,23 @@ describe('web-proxy', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain(USER);
   });
 
-  it('publishes one message per pixel (ADR-0014), each accepted by the real draw-worker parser', async () => {
+  it('publishes one message per pixel (ADR-0014), each accepted by the real draw-shard parser', async () => {
     const { invoke, publish, log } = setup({ newId: undefined });
     const pixels = [{ x: -1e9, y: 1e9, color: 16 }, { x: 0, y: 0, color: 1 }, { x: 1, y: 0, color: 2 }];
     const res = await invoke(request({ body: { pixels } }));
     expect(publish).toHaveBeenCalledTimes(3);
-    const subscription = 'projects/demo-pixelwar-test/subscriptions/draw-worker';
-    const parsed = publish.mock.calls.map(([event, attributes]) => parseDrawPush({ subscription, message: {
+    const subscription = 'projects/demo-pixelwar-test/subscriptions/draw-shard-0';
+    const parsed = publish.mock.calls.map(([event, attributes]) => parseShardPush({ subscription, message: {
       data: Buffer.from(JSON.stringify(event)).toString('base64'), attributes, messageId: '1',
     } }, subscription));
     expect(parsed.map((item) => item.command.pixels)).toEqual(pixels.map((pixel) => [pixel]));
     expect(new Set(parsed.map((item) => item.command.event_id)).size).toBe(3);
-    expect(new Set(parsed.map((item) => item.attributes.correlation_id)).size).toBe(1);
+    expect(new Set(parsed.map((item) => item.correlation_id)).size).toBe(1);
     expect(new Set(parsed.map((item) => item.command.occurred_at)).size).toBe(1);
     expect(parsed.every((item) => item.discord === undefined)).toBe(true);
     const answer = res.json.mock.calls[0][0];
     expect(answer.event_ids).toEqual(parsed.map((item) => item.command.event_id));
-    expect(answer.correlation_id).toBe(parsed[0].attributes.correlation_id);
+    expect(answer.correlation_id).toBe(parsed[0].correlation_id);
     // One log per stroke, not per pixel.
     expect(log.mock.calls.filter(([, , fields]) => fields.event_type === 'web.proxy.published')).toHaveLength(1);
   });

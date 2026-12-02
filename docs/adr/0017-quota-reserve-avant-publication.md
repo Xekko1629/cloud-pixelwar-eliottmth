@@ -1,6 +1,7 @@
 # ADR-0017 · Quota réservé avant la publication des pixels web
 
 - **Statut** : Proposé
+- **Suite** : depuis le 02/12/2026, le `command-worker` réserve de la même façon le pixel d'un `/draw`, et le `draw-worker` est supprimé ([ADR-0018](0018-draw-shards-proprietaire-par-region.md)).
 - **Date** : 2026-11-27
 - **Tickets** : DRAW-05 (#64), DRAW-01 (#58), DATA-03 (#42), WEB-05 (#71), OBS-05a (#77). Modifie la partie « Quotas » d'[ADR-0014](0014-un-evenement-par-pixel.md) et le « Contrat transactionnel de l'appelant » de [`docs/rate-limits.md`](../rate-limits.md) pour la source `web`.
 - **Références** : Sujet §3.3 et §4 · [Contention des transactions Firestore](https://firebase.google.com/docs/firestore/transaction-data-contention) · [Quotas Firestore](https://cloud.google.com/firestore/quotas) · [Ingress Cloud Run](https://cloud.google.com/run/docs/securing/ingress) · [Authentification de service à service](https://cloud.google.com/run/docs/authenticating/service-to-service) · [`docs/draw-throughput.md`](../draw-throughput.md)

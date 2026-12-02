@@ -5,7 +5,7 @@ import { SLOW_FLUSH_MS, createFunctionTelemetry, createResultMetrics } from './f
 import { RESULT_AGE_BUCKETS } from './metrics';
 
 const instances: ReturnType<typeof memoryTelemetry>[] = [];
-const make = (name: Parameters<typeof memoryTelemetry>[0] = 'draw-worker') => {
+const make = (name: Parameters<typeof memoryTelemetry>[0] = 'draw-shard') => {
   const write = vi.fn(); const instance = memoryTelemetry(name, write, () => 10_000);
   instances.push(instance); return { ...instance, write };
 };
@@ -104,8 +104,8 @@ describe('function instrumentation', () => {
     await telemetry.message('pixel-draw', attributes, async () => 'saved');
     const warnings = write.mock.calls.map(([line]) => JSON.parse(line)).filter((record) => record.severity === 'WARNING');
     expect(warnings).toEqual([
-      { severity: 'WARNING', function: 'draw-worker', event_type: 'telemetry.flush_failed', flush_ms: expect.any(Number) },
-      { severity: 'WARNING', function: 'draw-worker', event_type: 'telemetry.flush_slow', flush_ms: expect.any(Number) },
+      { severity: 'WARNING', function: 'draw-shard', event_type: 'telemetry.flush_failed', flush_ms: expect.any(Number) },
+      { severity: 'WARNING', function: 'draw-shard', event_type: 'telemetry.flush_slow', flush_ms: expect.any(Number) },
     ]);
     expect(warnings[1].flush_ms).toBeGreaterThanOrEqual(SLOW_FLUSH_MS);
   });
@@ -147,7 +147,7 @@ describe('function instrumentation', () => {
     expect(JSON.stringify(write.mock.calls)).not.toContain('synthetic-interaction-token');
   });
   it('does not let a failed warning writer prevent business work', async () => {
-    const telemetry = createFunctionTelemetry('draw-worker', { getRuntime: async () => { throw new Error(); }, writeLog: () => { throw new Error(); } });
+    const telemetry = createFunctionTelemetry('draw-shard', { getRuntime: async () => { throw new Error(); }, writeLog: () => { throw new Error(); } });
     expect(await telemetry.message('pixel-draw', attributes, async (op) => { op.log('INFO', 'Safe.', 'safe'); return 1; })).toBe(1);
   });
   it('initializes a local runtime lazily without ADC in tests', async () => {

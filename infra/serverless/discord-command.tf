@@ -14,7 +14,7 @@ module "discord_commands" {
   publishers = { discord = module.discord_proxy[0].service_account_member }
 }
 
-# BOT-04: routes each verified command; /draw becomes a pixel-draw event.
+# BOT-04: routes each verified command; /draw becomes a pixel-draw event for the shards.
 module "command_worker_source" {
   source = "./modules/function-source"
   count  = local.discord_pipeline_enabled ? 1 : 0
@@ -47,14 +47,14 @@ module "command_worker" {
     APP_ENV                      = var.environment
     GOOGLE_CLOUD_PROJECT         = var.project_id
     DISCORD_COMMAND_SUBSCRIPTION = local.command_worker_subscription
-    PIXEL_DRAW_TOPIC             = local.pixel_draw_topic
     ADMIN_REQUESTED_TOPIC        = local.admin_requested_topic
     COMMAND_REJECTED_TOPIC       = local.command_rejected_topic
     RENDER_REQUESTED_TOPIC       = local.render_requested_topic
     SNAPSHOT_REQUESTED_TOPIC     = local.snapshot_requested_topic
     },
     # Draw shards (ADR-0018): a Discord pixel reserves its quota, then goes to its shard; a
-    # refused one is answered on pixel-rejected. Flag off: exactly the variables above.
+    # refused one is answered on pixel-rejected. Without the shards (no web API), /draw
+    # answers 503 and Pub/Sub keeps the command.
     local.draw_shards_enabled ? {
       PIXEL_DRAW_TOPIC     = local.pixel_draw_web_topic
       DRAW_SHARDS          = tostring(var.draw_shard_count)
@@ -83,7 +83,6 @@ locals {
   # One tokenCreator per worker invoker, shared by all the subscriptions of that worker.
   push_invokers = local.discord_delivery_enabled ? {
     command_worker    = module.command_worker[0].invoker_service_account_name
-    draw_worker       = module.draw_worker[0].invoker_service_account_name
     discord_notifier  = module.discord_notifier[0].invoker_service_account_name
     admin_worker      = module.admin_worker[0].invoker_service_account_name
     render_worker     = module.render_worker[0].invoker_service_account_name

@@ -1,4 +1,4 @@
-# Draw shard (expérience draw-shards)
+# Draw shard
 
 Entrée HTTP Node.js 24 : `handleDrawShard`. Consomme `pixel-draw-web` (pixels web et
 Discord) et écrit les tuiles par lots, en propriétaire unique de sa zone
@@ -9,8 +9,9 @@ réservé par le `command-worker` (ADR-0018, section 4). Le refus le plus récen
 utilisateur d'un lot est écrit au mieux dans `users/{uid}.last_rejection`. Les métriques
 `pixelwar.draw.result_*` sont celles du `draw-worker`.
 
-Expérience du 01/12/2026, derrière `enable_draw_shards` (dev seulement) : `draw_shard_count`
-services `draw-shard-<i>`, chacun abonné aux messages dont l'attribut `shard` vaut `<i>`
+Seul chemin d'écriture des pixels depuis le 02/12/2026 (ADR-0018, le `draw-worker` est
+supprimé) : `draw_shard_count` services `draw-shard-<i>` (8 en dev, 16 en prd), chacun
+abonné aux messages dont l'attribut `shard` vaut `<i>`
 (`drawShardOf`, région du pixel). Un pixel mal routé est journalisé (`draw.shard.misrouted`)
 et dessiné quand même : les préconditions protègent les tuiles. Plan :
 `pixelwar-notes-personnelles/plans/2026-12-01-draw-shards.md`.

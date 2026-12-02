@@ -18,3 +18,8 @@ use_discord_proxy       = true
 enable_web_api  = true
 enable_realtime = true
 enable_overview = true
+
+# Draw shards (ADR-0018): web and Discord pixels through pixel-draw-web, one owner per region.
+# 16: beyond, the estimate of ADR-0018 gains little (active regions, Firestore) for a higher
+# Pub/Sub cost per pixel (one delivery billed per subscription).
+draw_shard_count = 16

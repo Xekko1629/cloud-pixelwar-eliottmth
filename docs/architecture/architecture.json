@@ -146,16 +146,6 @@
       ]
     },
     {
-      "id": "t_pixel_draw",
-      "label": "pixel-draw",
-      "view": "application",
-      "group": "Pub/Sub · entrée",
-      "status": "deployed",
-      "terraform": [
-        "serverless:module.pixel_draw"
-      ]
-    },
-    {
       "id": "t_pixel_draw_web",
       "label": "pixel-draw-web",
       "view": "application",
@@ -245,16 +235,6 @@
       "status": "deployed",
       "terraform": [
         "serverless:module.command_worker"
-      ]
-    },
-    {
-      "id": "draw_worker",
-      "label": "draw-worker",
-      "view": "application",
-      "group": "Workers · étape 1 (ingress interne)",
-      "status": "deployed",
-      "terraform": [
-        "serverless:module.draw_worker"
       ]
     },
     {
@@ -668,23 +648,9 @@
       "status": "deployed"
     },
     {
-      "from": "web_proxy",
-      "to": "t_pixel_draw",
-      "label": "publish × N",
-      "kind": "event",
-      "status": "deployed"
-    },
-    {
       "from": "t_discord_command",
       "to": "command_worker",
       "label": "push OIDC",
-      "kind": "event",
-      "status": "deployed"
-    },
-    {
-      "from": "command_worker",
-      "to": "t_pixel_draw",
-      "label": "/draw",
       "kind": "event",
       "status": "deployed"
     },
@@ -738,16 +704,9 @@
       "status": "deployed"
     },
     {
-      "from": "t_pixel_draw",
-      "to": "draw_worker",
-      "label": "push OIDC",
-      "kind": "event",
-      "status": "deployed"
-    },
-    {
       "from": "web_proxy",
       "to": "t_pixel_draw_web",
-      "label": "publish × N + attribut shard (dev)",
+      "label": "publish × N + attribut shard",
       "kind": "event",
       "status": "deployed"
     },
@@ -768,14 +727,14 @@
     {
       "from": "command_worker",
       "to": "t_pixel_draw_web",
-      "label": "/draw + attribut shard (dev, ADR-0018)",
+      "label": "/draw + attribut shard",
       "kind": "event",
       "status": "deployed"
     },
     {
       "from": "command_worker",
       "to": "quota_reserver",
-      "label": "réserve 1 pixel Discord (ID token, dev)",
+      "label": "réserve 1 pixel Discord (ID token)",
       "kind": "request",
       "status": "deployed"
     },
@@ -783,6 +742,13 @@
       "from": "draw_shard",
       "to": "t_pixel_result",
       "label": "publish (pixels Discord)",
+      "kind": "event",
+      "status": "deployed"
+    },
+    {
+      "from": "command_worker",
+      "to": "t_pixel_result",
+      "label": "refus de quota Discord",
       "kind": "event",
       "status": "deployed"
     },
@@ -798,20 +764,6 @@
       "to": "firestore",
       "label": "transaction : users/{uid}",
       "kind": "request",
-      "status": "deployed"
-    },
-    {
-      "from": "draw_worker",
-      "to": "firestore",
-      "label": "transaction : tuile + delta (+ quota Discord)",
-      "kind": "request",
-      "status": "deployed"
-    },
-    {
-      "from": "draw_worker",
-      "to": "t_pixel_result",
-      "label": "publish",
-      "kind": "event",
       "status": "deployed"
     },
     {

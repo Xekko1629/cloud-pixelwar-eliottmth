@@ -53,13 +53,14 @@ portant son nom :
 | Identité | Rôles | Ressource | Justification |
 |---|---|---|---|
 | `<fonction>` (runtime de chaque fonction) | `logging.logWriter`, `monitoring.metricWriter`, `cloudtrace.agent`, `telemetry.tracesWriter` | Projet | Logs JSON, métriques et traces. Ces rôles n'existent qu'au niveau projet. |
-| | `secretmanager.secretAccessor` | Les secrets de la fonction uniquement | `discord-hello` : `discord-public-key`. `discord-proxy` : `discord-public-key`, `discord-application-id`. `command-worker`, `admin-worker` : `discord-application-id`, `admin-allowlist`. `draw-worker`, `discord-notifier` : `discord-application-id`. `auth-proxy` : `discord-application-id`, `discord-oauth-client-secret`. |
+| | `secretmanager.secretAccessor` | Les secrets de la fonction uniquement | `discord-hello` : `discord-public-key`. `discord-proxy` : `discord-public-key`, `discord-application-id`. `command-worker`, `admin-worker` : `discord-application-id`, `admin-allowlist`. `draw-shard-<i>`, `discord-notifier` : `discord-application-id`. `auth-proxy` : `discord-application-id`, `discord-oauth-client-secret`. |
 | `discord-proxy` | `pubsub.publisher` | Topic `discord-command` | Publier les commandes vérifiées. |
-| `command-worker` | `pubsub.publisher` | Topics `pixel-draw`, `admin-requested`, `command-rejected` | Publier un `/draw`, un `/admin` autorisé ou un refus. |
+| `command-worker` | `pubsub.publisher` | Topics `pixel-draw-web`, `pixel-rejected`, `admin-requested`, `command-rejected` | Publier un `/draw` (avec son `shard`), le refus de quota d'un `/draw`, un `/admin` autorisé ou un refus (ADR-0018). |
+| | `run.invoker` | Service `quota-reserver` | Réserver le quota d'un pixel Discord (ADR-0018). |
 | `admin-worker` | `datastore.user` | Projet | Écrire `config/global`, `ratelimit_overrides`, `admin_events`, et purger les anciennes tuiles. |
-| `draw-worker` | `datastore.user` | Projet | Transaction DATA-02 : tuiles, quotas, résultats, `config/global`. Rôle Firestore disponible seulement au niveau projet. |
-| | `pubsub.publisher` | Topics `pixel-processed`, `pixel-rejected` | Publier le résultat de chaque dessin. |
-| `web-proxy` | `pubsub.publisher` | Topic `pixel-draw` | Publier un événement par pixel dessiné sur le web (ADR-0014). |
+| `draw-shard-<i>` | `datastore.user` | Projet | Lots de tuiles et deltas, `config/global` (bornes), `users/{uid}.last_rejection` d'un refus (ADR-0018). Rôle Firestore disponible seulement au niveau projet. |
+| | `pubsub.publisher` | Topics `pixel-processed`, `pixel-rejected` | Publier le résultat d'un pixel Discord. |
+| `web-proxy` | `pubsub.publisher` | Topic `pixel-draw-web` | Publier un événement par pixel dessiné sur le web, avec son `shard` (ADR-0014, ADR-0018). |
 | `tile-reader` | `datastore.viewer` | Projet | Lire tuiles, métadonnées, `config/global` et le document de l'appelant. Jamais d'écriture. |
 | `auth-proxy` | `iam.serviceAccountTokenCreator` | `session-signer` seulement | Signer les JWT de session avec `signJwt` (ADR-0012). |
 | `invoke-<hash>` (un par worker) | `run.invoker` | Le service du worker | Identité OIDC de l'abonnement push Pub/Sub. Les workers sont en ingress interne. |
@@ -71,7 +72,7 @@ portant son nom :
 
 | Identité | Rôles | Ressource | Justification |
 |---|---|---|---|
-| Agent Pub/Sub (`service-<numéro>@gcp-sa-pubsub`) | `iam.serviceAccountTokenCreator` | L'invoker de chaque worker abonné (`command-worker`, `draw-worker`, `discord-notifier`, `admin-worker`) | Émettre le jeton OIDC des pushes. |
+| Agent Pub/Sub (`service-<numéro>@gcp-sa-pubsub`) | `iam.serviceAccountTokenCreator` | L'invoker de chaque worker abonné (`command-worker`, chaque `draw-shard-<i>`, `discord-notifier`, `admin-worker`, …) | Émettre le jeton OIDC des pushes. |
 | | `pubsub.publisher` | Le topic `<abonnement>-dlq` de chaque abonnement | Router les messages en échec vers la dead letter queue. |
 | | `pubsub.subscriber` | Chaque abonnement push | Retirer de l'abonnement un message transféré en dead letter. |
 

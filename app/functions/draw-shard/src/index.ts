@@ -17,7 +17,7 @@ interface Options {
   /** Discord pixels (ADR-0018): the application they must come from, and their result topics. */
   applicationId?: string;
   publish?: PublishResult;
-  /** Every settled pixel as a draw result: the metrics the draw-worker records (Grafana). */
+  /** Every settled pixel as a draw result: pixelwar.draw.result_* (Grafana). */
   record?: (result: DrawResult) => void;
   write?: (line: string) => void;
   /** Requests waiting for their batch right now (the Cloud Run concurrency in use). */

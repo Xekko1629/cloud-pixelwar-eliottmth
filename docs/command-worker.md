@@ -41,8 +41,10 @@ Une option inconnue ou une paire incomplète est refusée.
 
 Chaque sortie contient `schema_version`, `type`, `event_id`, `correlation_id`,
 `occurred_at`, `source`, `actor: { uid, name }` et `payload`. Pour le dessin,
-`payload.pixels` contient un lot d'un pixel ; le futur `draw-worker` le transmettra
-au moteur DATA-02 en utilisant `actor` comme auteur. Les rôles ne sont pas propagés.
+`payload.pixels` contient un lot d'un pixel. Le worker réserve son quota auprès du
+`quota-reserver`, puis le publie sur `pixel-draw-web` avec l'attribut `shard`, ou
+publie lui-même le `pixel-rejected` d'un refus (ADR-0018). Le shard utilise `actor`
+comme auteur. Les rôles ne sont pas propagés.
 `payload.discord` conserve le contexte nécessaire au futur notifier, notamment
 le token d'interaction **sensible**. Aucun corps ou token ne doit être loggé.
 

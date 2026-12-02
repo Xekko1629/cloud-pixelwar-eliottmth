@@ -193,7 +193,7 @@ la page :
   automatiquement. En pause, le pinceau ne démarre pas.
 - **Démo de charge** : un admin relève la limite d'un compte avec `/admin ratelimit`
   (par exemple 1 000 000 pixels par minute), puis un trait à la taille 100 envoie
-  plusieurs milliers de pixels par seconde. Le débit par instance du `draw-worker` se lit
+  plusieurs milliers de pixels par seconde. Le débit de chaque `draw-shard-<i>` se lit
   sur le dashboard (DRAW-05).
 
 ## Développement local

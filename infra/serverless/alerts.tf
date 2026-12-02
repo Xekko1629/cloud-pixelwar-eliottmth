@@ -1,4 +1,4 @@
-# Alerts of the application (OBS-04, DRAW-05, BOT-09), where it is deployed. They go to the channels of
+# Alerts of the application (OBS-04, DRAW-05, BOT-09, ADR-0018), where it is deployed. They go to the channels of
 # infra/foundation (OBS-01). Expected behaviours do not alert: quota refusals, 429 of a saturated
 # worker (Pub/Sub retries them), rejected Discord signatures.
 #
@@ -53,7 +53,7 @@ locals {
 
         1. Ouvrir les logs du service de l'incident, `severity>=ERROR`, et suivre un `correlation_id`.
         2. Déploiement récent : revenir à la version précédente par un nouveau tag.
-        3. `draw-worker` : vérifier Firestore (contention, quota). Pub/Sub relivre, rien n'est perdu avant la DLQ.
+        3. `draw-shard-<i>` : vérifier Firestore (conflits, quota) dans les lignes `draw.shard.batch`. Pub/Sub relivre, rien n'est perdu avant la DLQ.
       EOT
     }
 
@@ -74,10 +74,31 @@ locals {
       EOT
     }
   }
+
+  # ADR-0018, limits 1 and 6: Pub/Sub can refuse pushes to a shard before its container
+  # (500/503 that Cloud Run never logs nor counts). Only push_request_count shows them. A few
+  # during a cold start are expected; more than 1 per second for 2 minutes slows the drawing
+  # (each refused pixel waits 10 to 60 s) and pushes pixels toward the DLQ.
+  draw_shard_alerts = local.draw_shards_enabled ? {
+    draw_shard_push_refusals = {
+      name     = "Livraisons push refusées vers un draw-shard"
+      query    = <<-EOT
+        sum by (subscription_id) (rate(pubsub_googleapis_com:subscription_push_request_count{monitored_resource="pubsub_subscription", subscription_id=~"draw-shard-[0-9]+", response_class!="ack"}[5m])) > 1
+      EOT
+      duration = "120s"
+      content  = <<-EOT
+        Pub/Sub reçoit des refus (500, 503, 429) en livrant à un draw-shard : les pixels sont relivrés 10 à 60 s plus tard, et partent en DLQ après 20 tentatives.
+
+        1. Vérifier dans Cloud Run si le service `draw-shard-<i>` les voit (requêtes, logs). Sinon, c'est la limite n° 1 de l'ADR-0018 : une seule instance qui reçoit environ 1 000 requêtes par seconde.
+        2. Voir l'âge du plus vieux message de l'abonnement et l'alerte « Nouveaux messages en DLQ ».
+        3. Une zone très active reste bornée à un shard : augmenter `draw_shard_count` ne répartit que des régions différentes (à faire file vide).
+      EOT
+    }
+  } : {}
 }
 
 resource "google_monitoring_alert_policy" "application" {
-  for_each = local.discord_delivery_enabled ? local.application_alerts : {}
+  for_each = local.discord_delivery_enabled ? merge(local.application_alerts, local.draw_shard_alerts) : {}
 
   project               = var.project_id
   display_name          = "${each.value.name} (${var.environment})"

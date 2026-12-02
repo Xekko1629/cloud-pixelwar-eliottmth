@@ -21,7 +21,7 @@ app/functions/<nom>/
 ```
 
 - `<nom>` suit la règle du module `function` : 6 à 30 caractères, minuscules, chiffres et
-  tirets (`hello-proxy`, `draw-worker`). C'est aussi le nom de la fonction et de son service
+  tirets (`hello-proxy`, `draw-shard`). C'est aussi le nom de la fonction et de son service
   account.
 - `src/index.ts` exporte un handler `(req, res)` compatible Functions Framework, qui termine
   son travail avant de répondre. Pas de Dockerfile, pas de serveur HTTP.

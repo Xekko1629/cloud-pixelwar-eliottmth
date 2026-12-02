@@ -1,5 +1,7 @@
 # Draw worker : consommer, dessiner, publier
 
+> **Historique.** Ce document décrit le `draw-worker`, supprimé, et reste pour les mesures et décisions qu'il cite. Depuis le 02/12/2026, le `draw-worker`, le topic `pixel-draw` et les documents `processed_events` sont remplacés par les `draw-shard-<i>` et le topic `pixel-draw-web` : voir [ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md) et `app/functions/draw-shard/README.md`.
+
 ## Responsabilité
 
 `app/functions/draw-worker`, entrée `handleDrawWorker`, adapte un message Pub/Sub

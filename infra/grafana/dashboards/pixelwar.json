@@ -157,7 +157,7 @@
           },
           "queryType": "promQL",
           "promQLQuery": {
-            "expr": "sum(rate(pubsub_googleapis_com:subscription_push_request_count{monitored_resource=\"pubsub_subscription\", subscription_id=\"draw-worker\", response_class!=\"ack\"}[5m]))",
+            "expr": "sum(rate(pubsub_googleapis_com:subscription_push_request_count{monitored_resource=\"pubsub_subscription\", subscription_id=~\"draw-worker|draw-shard-.*\", response_class!=\"ack\"}[5m]))",
             "projectName": "$app_project",
             "step": "60s"
           },
@@ -442,7 +442,7 @@
           },
           "queryType": "promQL",
           "promQLQuery": {
-            "expr": "sum(pubsub_googleapis_com:subscription_num_undelivered_messages{monitored_resource=\"pubsub_subscription\", subscription_id=\"draw-worker\"})",
+            "expr": "sum(pubsub_googleapis_com:subscription_num_undelivered_messages{monitored_resource=\"pubsub_subscription\", subscription_id=~\"draw-worker|draw-shard-.*\"})",
             "projectName": "$app_project",
             "step": "60s"
           },
@@ -459,7 +459,7 @@
           },
           "queryType": "promQL",
           "promQLQuery": {
-            "expr": "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\", subscription_id=\"draw-worker\"})",
+            "expr": "max(pubsub_googleapis_com:subscription_oldest_unacked_message_age{monitored_resource=\"pubsub_subscription\", subscription_id=~\"draw-worker|draw-shard-.*\"})",
             "projectName": "$app_project",
             "step": "60s"
           },
@@ -636,7 +636,7 @@
           },
           "queryType": "promQL",
           "promQLQuery": {
-            "expr": "sum(run_googleapis_com:container_instance_count{monitored_resource=\"cloud_run_revision\", service_name=\"draw-worker\"})",
+            "expr": "sum(run_googleapis_com:container_instance_count{monitored_resource=\"cloud_run_revision\", service_name=~\"draw-worker|draw-shard-.*\"})",
             "projectName": "$app_project",
             "step": "60s"
           },

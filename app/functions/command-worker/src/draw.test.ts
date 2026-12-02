@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resultEventId } from '@pixelwar/shared/drawing/result';
 import { drawShardOf } from '@pixelwar/shared/grid';
-import { discordDrawEvent } from '../../../testing/draw-worker-fixtures';
-import { shardCount, shardedDraw, type DiscordDraw } from './draw';
+import { discordDrawEvent } from '../../../testing/draw-fixtures';
+import { shardCount } from '@pixelwar/shared/grid';
+import { shardedDraw, type DiscordDraw } from './draw';
 
 const event = discordDrawEvent() as DiscordDraw;
 const now = Date.parse('2026-12-02T10:00:00.000Z');
@@ -11,7 +12,7 @@ const answer = (changes: Record<string, unknown> = {}) => ({
   canvas_version: 3, ...changes,
 });
 
-describe('shardCount', () => {
+describe('shardCount (shared, DRAW_SHARDS)', () => {
   it.each([['4', 4], ['64', 64], ['1', 1]])('reads %s', (value, count) => { expect(shardCount(value)).toBe(count); });
   it.each([undefined, '', '0', '65', '04', 'x', '1.5'])('refuses %s', (value) => { expect(shardCount(value)).toBeUndefined(); });
 });
@@ -24,7 +25,7 @@ describe('shardedDraw', () => {
     expect(reserve).toHaveBeenCalledWith({ reservation_id: event.event_id, uid: event.actor.uid, pixel_count: 1 });
   });
   it.each([['insufficient_quota', 'rate_limit'], ['drawing_disabled', 'rate_limit'], ['paused', 'paused']])(
-    'answers a refusal (%s) with the pixel-rejected result of the draw-worker (%s)', async (reason, expected) => {
+    'answers a refusal (%s) with a pixel-rejected result (%s)', async (reason, expected) => {
       const reserve = vi.fn(async () => answer({ granted: 0, refused: 1, reason }));
       const draw = await shardedDraw(event, { shards: 4, reserve, now: () => now });
       if (draw.type !== 'rejected') throw new Error('expected a refusal');

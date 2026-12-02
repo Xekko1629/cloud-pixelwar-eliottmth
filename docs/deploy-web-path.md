@@ -1,5 +1,7 @@
 # Déploiement dev du parcours web (DRAW-01, SRV-11)
 
+> **Historique.** Ce document garde le premier déploiement du parcours web et sa checklist. Depuis le 02/12/2026, le `draw-worker`, le topic `pixel-draw` et les documents `processed_events` sont remplacés par les `draw-shard-<i>` et le topic `pixel-draw-web` : voir [ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md) et `app/functions/draw-shard/README.md`.
+
 Deuxième des trois étapes de déploiement dev, après le [parcours `/draw`](deploy-draw-path.md)
 et avant l'administration. Elle réutilise le `draw-worker`, le topic `pixel-draw`
 et `config/global` de la première étape.

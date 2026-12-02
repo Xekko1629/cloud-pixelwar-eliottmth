@@ -1,7 +1,7 @@
 import { DEFAULT_MAX_BATCH_PIXELS, type DrawPixel } from '@pixelwar/shared/grid';
 
 // Throughput measurement of the draw path (docs/draw-throughput.md): strokes sent through
-// the gateway like the browser does, then compared with the draw-worker logs (report.ts).
+// the gateway like the browser does, then compared with the draw-shard batch logs (shard-report.ts).
 
 export const MAX_STROKES = 10;
 const ROW = 100;      // Pixels per row of a stroke.
