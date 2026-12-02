@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { COORDINATE_LIMIT, PALETTE } from '@pixelwar/shared/grid';
-import { commandDefinitions, type IntegerOption, type Subcommand } from './definitions';
+import { COLOR_NAMES, commandDefinitions, type IntegerOption, type Subcommand } from './definitions';
 
 describe('command definitions', () => {
   it('serializes exactly the four required top-level commands', () => {
@@ -20,7 +20,9 @@ describe('command definitions', () => {
     for (const option of options.slice(0, 2)) {
       expect([option.min_value, option.max_value]).toEqual([-COORDINATE_LIMIT, COORDINATE_LIMIT]);
     }
-    expect(options[2].choices).toEqual(PALETTE.map((hex, i) => ({ name: hex, value: i + 1 })));
+    expect(options[2].choices).toEqual(PALETTE.map((hex, i) => ({ name: `${COLOR_NAMES[i]} (${hex})`, value: i + 1 })));
+    expect(options[2].choices?.[5]).toEqual({ name: 'Rouge (#E50000)', value: 6 });
+    expect(new Set(COLOR_NAMES).size).toBe(PALETTE.length);
     expect([options[2].min_value, options[2].max_value]).toEqual([1, 16]);
   });
 

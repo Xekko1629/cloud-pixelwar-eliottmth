@@ -1,5 +1,17 @@
 import { COORDINATE_LIMIT, PALETTE } from '@pixelwar/shared/grid';
 
+/**
+ * Names shown in the /draw color list, in palette order: Discord choices are text only (no
+ * swatch). The value sent stays the palette index 1-16; only the label changes.
+ */
+export const COLOR_NAMES = Object.freeze([
+  'Blanc', 'Gris clair', 'Gris', 'Noir',
+  'Rose', 'Rouge', 'Orange', 'Marron',
+  'Jaune', 'Vert clair', 'Vert', 'Cyan',
+  'Bleu', 'Bleu foncé', 'Mauve', 'Violet',
+]);
+if (COLOR_NAMES.length !== PALETTE.length) throw new Error('One color name per palette entry.');
+
 // Discord API v10: only the option types needed by BOT-02 are represented.
 interface OptionBase { name: string; description: string }
 export interface IntegerOption extends OptionBase {
@@ -32,7 +44,7 @@ export function commandDefinitions(global: boolean): Command[] {
         {
           type: 4, name: 'color', description: 'Couleur de la palette.', required: true,
           min_value: 1, max_value: PALETTE.length,
-          choices: PALETTE.map((hex, index) => ({ name: hex, value: index + 1 })),
+          choices: PALETTE.map((hex, index) => ({ name: `${COLOR_NAMES[index]} (${hex})`, value: index + 1 })),
         },
       ],
     },
