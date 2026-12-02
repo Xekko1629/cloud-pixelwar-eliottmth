@@ -1,12 +1,15 @@
-# draw-shards experiment, step 3 (plan of 01/12/2026): N draw-shard services, each the only
-# writer of the regions whose drawShardOf (app/shared/src/grid/shard-routing.ts) is its index.
-# The web-proxy and the load tool publish every web pixel on pixel-draw-web with the attribute
-# `shard`; one filtered subscription per shard delivers it to its owner, which keeps its tiles
-# in memory and writes them in batches (app/shared/src/drawing/shard.ts). Discord stays on
-# pixel-draw and the draw-worker. Dev only. Turning the flag off (or changing the count)
-# deletes subscriptions and their queues: wait for empty backlogs first.
+# Draw shards (ADR-0018): N draw-shard services, each the only writer of the regions whose
+# drawShardOf (app/shared/src/grid/shard-routing.ts) is its index. The web-proxy, the
+# command-worker and the load tool publish every pixel, web AND Discord, on pixel-draw-web with
+# the attribute `shard`; one filtered subscription per shard delivers it to its owner, which
+# keeps its tiles in memory and writes them in batches (app/shared/src/drawing/shard.ts). The
+# quota of a Discord pixel is reserved by the command-worker through the quota-reserver, as
+# for the web (ADR-0017); the shard publishes its result for the discord-notifier. Dev only
+# for now. Turning the flag off (or changing the count) deletes subscriptions and their queues:
+# wait for empty backlogs first.
 locals {
-  draw_shards_enabled  = var.enable_draw_shards && var.environment == "dev" && local.discord_delivery_enabled
+  # The quota-reserver exists with the web API (quota-path.tf): Discord pixels need it here.
+  draw_shards_enabled  = var.enable_draw_shards && var.environment == "dev" && local.discord_delivery_enabled && local.web_api_enabled
   pixel_draw_web_topic = "pixel-draw-web"
   draw_shard_indexes   = local.draw_shards_enabled ? toset([for index in range(var.draw_shard_count) : tostring(index)]) : toset([])
   draw_shard_push_invokers = {
@@ -24,7 +27,10 @@ module "pixel_draw_web" {
   name       = local.pixel_draw_web_topic
   labels     = local.labels
   # The load tool publishes with the identity of the person who runs it (dev only).
-  publishers = local.web_api_enabled ? { web_proxy = module.web_proxy[0].service_account_member } : {}
+  publishers = {
+    web_proxy      = module.web_proxy[0].service_account_member
+    command_worker = module.command_worker[0].service_account_member
+  }
 }
 
 module "draw_shard_source" {
@@ -66,10 +72,28 @@ module "draw_shard" {
     # Checks the routing: a misrouted pixel is logged (draw.shard.misrouted) and still drawn.
     DRAW_SHARDS      = tostring(var.draw_shard_count)
     DRAW_SHARD_INDEX = each.key
+    # Result of a Discord pixel, for the discord-notifier (the draw-worker's topics).
+    PIXEL_PROCESSED_TOPIC = local.pixel_processed_topic
+    PIXEL_REJECTED_TOPIC  = local.pixel_rejected_topic
+  }
+  secrets = {
+    DISCORD_APPLICATION_ID = { secret = "discord-application-id", version = var.discord_application_id_version }
   }
 }
 
-# Reads and writes tiles, deltas and config/global (bounds) in batches and short transactions.
+# The command-worker reserves the quota of each Discord pixel (ADR-0018), as the web-proxy does.
+resource "google_cloud_run_service_iam_member" "quota_reserver_command_worker" {
+  count = local.draw_shards_enabled ? 1 : 0
+
+  project  = var.project_id
+  location = var.region
+  service  = module.quota_reserver[0].name
+  role     = "roles/run.invoker"
+  member   = module.command_worker[0].service_account_member
+}
+
+# Reads and writes tiles, deltas and config/global (bounds) in batches and short transactions,
+# and users/{uid}.last_rejection of a refused pixel.
 resource "google_project_iam_member" "draw_shard_firestore" {
   for_each = local.draw_shard_indexes
 

@@ -30,7 +30,11 @@ module "pixel_processed" {
   project_id = var.project_id
   name       = local.pixel_processed_topic
   labels     = local.labels
-  publishers = { draw_worker = module.draw_worker[0].service_account_member }
+  # Draw shards (ADR-0018): the result of a Discord pixel.
+  publishers = merge(
+    { draw_worker = module.draw_worker[0].service_account_member },
+    { for index, shard in module.draw_shard : "draw_shard_${index}" => shard.service_account_member },
+  )
 }
 
 module "pixel_rejected" {
@@ -40,7 +44,13 @@ module "pixel_rejected" {
   project_id = var.project_id
   name       = local.pixel_rejected_topic
   labels     = local.labels
-  publishers = { draw_worker = module.draw_worker[0].service_account_member }
+  # Draw shards (ADR-0018): the shards refuse a Discord pixel after its quota, the
+  # command-worker when the quota-reserver refuses it.
+  publishers = merge(
+    { draw_worker = module.draw_worker[0].service_account_member },
+    { for index, shard in module.draw_shard : "draw_shard_${index}" => shard.service_account_member },
+    local.draw_shards_enabled ? { command_worker = module.command_worker[0].service_account_member } : {},
+  )
 }
 
 # DRAW-02: applies each pixel-draw in the DATA-02 transaction, then publishes its result.

@@ -4,7 +4,7 @@ import { canonicalEventId, DEFAULT_MAX_BATCH_PIXELS, parseOccurredAt, regionId }
 export const MAX_PUSH_BYTES = 128 * 1024;
 export { TOKEN_LIFETIME_MS } from '@pixelwar/shared/discord';
 export type ResultType = 'pixel-processed' | 'pixel-rejected';
-export type RejectReason = 'paused' | 'rate_limit' | 'out_of_bounds' | 'expired' | 'batch_budget_exceeded';
+export type RejectReason = 'paused' | 'rate_limit' | 'out_of_bounds' | 'expired' | 'batch_budget_exceeded' | 'tile_full';
 // command-rejected (BOT-04 refusals of /admin and /snapshot) is optional: without it, the
 // notifier keeps answering draw results only.
 export interface Subscriptions { 'pixel-processed': string; 'pixel-rejected': string; 'command-rejected'?: string }
@@ -107,7 +107,7 @@ export function parseNoticePush(body: unknown, subscriptions: Subscriptions, app
     summary = { type: event.type, applied_pixels: result.applied_pixels, ignored_pixels: result.ignored_pixels };
   } else {
     if (result.applied_pixels !== 0 || result.ignored_pixels !== 0 || (result.regions as string[]).length !== 0 ||
-        typeof result.reason !== 'string' || !['paused', 'rate_limit', 'out_of_bounds', 'expired', 'batch_budget_exceeded'].includes(result.reason)) {
+        typeof result.reason !== 'string' || !['paused', 'rate_limit', 'out_of_bounds', 'expired', 'batch_budget_exceeded', 'tile_full'].includes(result.reason)) {
       throw new InvalidNotice('invalid_result');
     }
     summary = { type: event.type, applied_pixels: 0, ignored_pixels: 0, reason: result.reason as RejectReason };

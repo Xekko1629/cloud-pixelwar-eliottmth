@@ -24,6 +24,12 @@ export interface Reservation {
   limit_per_minute: number;
   remaining_pixels: number;
   reset_at: string;
+  /**
+   * Canvas of config/global at the reservation: a refused Discord pixel is answered by the
+   * command-worker with a pixel-rejected result, which carries it (ADR-0018). Absent from a
+   * reservation stored before 02/12/2026.
+   */
+  canvas_version?: number;
 }
 
 export class InvalidReservationRequest extends Error {
@@ -76,7 +82,9 @@ export function createQuotaReservation(db: Firestore, options: ReservationOption
       const nowMs = now();
       const ask = (pixel_count: number) => evaluateRateLimit({ config, override: overrideData, usage: stored, now_ms: nowMs, pixel_count });
       const full = ask(request.pixel_count);
-      const summary = { limit_per_minute: full.limit_per_minute, reset_at: new Date(full.reset_at_ms).toISOString() };
+      const summary = {
+        limit_per_minute: full.limit_per_minute, reset_at: new Date(full.reset_at_ms).toISOString(), canvas_version: config.canvas_version,
+      };
       const waitSeconds = Math.ceil((full.reset_at_ms - nowMs) / 1000);
 
       let result: Reservation;

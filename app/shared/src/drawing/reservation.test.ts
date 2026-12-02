@@ -49,6 +49,7 @@ describe('createQuotaReservation (ADR-0017)', () => {
     store.set(`users/${uid}`, usage(100));
     expect(await reserve(db)(request())).toEqual({
       granted: 500, refused: 0, retry_after_seconds: null, limit_per_minute: 1000, remaining_pixels: 400, reset_at: '2026-11-27T15:31:00.000Z',
+      canvas_version: 1,
     });
     expect(store.get(`users/${uid}`)).toMatchObject({ used_pixels: 600, last_rejection: null, last_reservation: { id: request().reservation_id } });
   });

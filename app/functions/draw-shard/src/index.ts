@@ -1,9 +1,11 @@
 import type { HttpFunction } from '@google-cloud/functions-framework';
 import { Firestore } from '@google-cloud/firestore';
 import {
-  DrawProcessingError, createShardWriter, drawShardOf, type ShardBatchEvent, type ShardWriter,
+  DrawProcessingError, createShardWriter, drawShardOf, resultEvent, shardResult, type DrawResult, type ShardBatchEvent, type ShardWriter,
 } from '@pixelwar/shared/drawing';
+import { createResultMetrics } from '@pixelwar/shared/observability/function';
 import { InvalidShardMessage, MAX_PUSH_BYTES, parseShardPush } from './message';
+import { createResultPublisher, type PublishResult } from './publisher';
 
 type Submit = ShardWriter['submit'];
 interface Options {
@@ -12,6 +14,11 @@ interface Options {
   submit?: Submit;
   /** Step 3 (N shards): this service's index and the shard count, to check the routing. */
   shard?: { index: number; count: number };
+  /** Discord pixels (ADR-0018): the application they must come from, and their result topics. */
+  applicationId?: string;
+  publish?: PublishResult;
+  /** Every settled pixel as a draw result: the metrics the draw-worker records (Grafana). */
+  record?: (result: DrawResult) => void;
   write?: (line: string) => void;
   /** Requests waiting for their batch right now (the Cloud Run concurrency in use). */
   open?: { value: number };
@@ -35,7 +42,7 @@ export function createDrawShardHandler(options: Options): HttpFunction {
     }
     open.value += 1;
     try {
-      const message = parseShardPush(req.body, options.subscription);
+      const message = parseShardPush(req.body, options.subscription, options.applicationId);
       if (options.shard) {
         // A wrong attribute only costs speed (two writers on a zone), never data: the
         // lastUpdateTime preconditions protect the tiles. Warn and draw anyway.
@@ -45,7 +52,18 @@ export function createDrawShardHandler(options: Options): HttpFunction {
           log(write, { severity: 'WARNING', event_type: 'draw.shard.misrouted', message_id: message.message_id, correlation_id: message.correlation_id });
         }
       }
-      await options.submit(message.command);
+      const outcome = await options.submit(message.command);
+      const result = shardResult(message.command, outcome);
+      try { options.record?.(result); } catch { /* Metrics never fail a pixel. */ }
+      if (message.discord) {
+        // The notifier answers the interaction from this event. A failed publication is a 503:
+        // the redelivered pixel is then ignored, and its answer says so (ADR-0018).
+        if (!options.publish) throw new Error('Result publisher unavailable');
+        const event = resultEvent(result, message.command, message.correlation_id, message.discord);
+        await options.publish(event, { correlation_id: message.correlation_id, traceparent: message.traceparent });
+        log(write, { severity: 'INFO', event_type: 'draw.shard.result_published', event_id: event.event_id,
+          correlation_id: message.correlation_id, message_id: message.message_id, result_type: event.type });
+      }
     } catch (error) {
       const invalid = error instanceof InvalidShardMessage || error instanceof DrawProcessingError && error.code === 'invalid_command';
       log(write, {
@@ -61,9 +79,15 @@ export function createDrawShardHandler(options: Options): HttpFunction {
   };
 }
 
-/** One line per batch: what docs/draw-throughput.md measures (no span per message). */
-export function batchLogger(write: (line: string) => void, open: { value: number }) {
-  return (event: ShardBatchEvent) => log(write, { severity: 'INFO', event_type: 'draw.shard.batch', open_requests: open.value, ...event });
+/**
+ * One line per batch: what docs/draw-throughput.md measures (no span per message). Then the
+ * metrics of the batch are exported (at most every 10 s), while its requests hold the CPU.
+ */
+export function batchLogger(write: (line: string) => void, open: { value: number }, flush?: () => Promise<void>) {
+  return (event: ShardBatchEvent) => {
+    log(write, { severity: 'INFO', event_type: 'draw.shard.batch', open_requests: open.value, ...event });
+    void flush?.().catch(() => { /* Logged by the telemetry itself. */ });
+  };
 }
 
 /** No Firestore client before the first push: a probe or a refused request creates nothing. */
@@ -82,10 +106,18 @@ export function shardFromEnv(env: NodeJS.ProcessEnv): Options['shard'] {
 const projectId = process.env.GOOGLE_CLOUD_PROJECT;
 const stdout = (line: string) => { process.stdout.write(line); };
 const requests = { value: 0 };
+const metrics = createResultMetrics('draw-shard', { writeLog: stdout });
 export const handleDrawShard = createDrawShardHandler({
   subscription: process.env.PIXEL_DRAW_WEB_SUBSCRIPTION,
-  submit: projectId ? lazySubmit(() => createShardWriter(new Firestore({ projectId }), { onBatch: batchLogger(stdout, requests) })) : undefined,
+  submit: projectId ? lazySubmit(() => createShardWriter(new Firestore({ projectId }), {
+    onBatch: batchLogger(stdout, requests, metrics.flush),
+  })) : undefined,
   shard: shardFromEnv(process.env),
+  applicationId: process.env.DISCORD_APPLICATION_ID,
+  publish: projectId ? createResultPublisher(projectId, {
+    'pixel-processed': process.env.PIXEL_PROCESSED_TOPIC, 'pixel-rejected': process.env.PIXEL_REJECTED_TOPIC,
+  }) : undefined,
+  record: metrics.record,
   write: stdout,
   open: requests,
 });

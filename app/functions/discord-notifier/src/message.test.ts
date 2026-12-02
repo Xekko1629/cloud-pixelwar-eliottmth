@@ -18,7 +18,7 @@ describe('draw result consumer contract', () => {
   it('accepts valid web results without treating them as Discord notifications', () => {
     expect(parse(notifierPush(notificationEvent('pixel-processed', 'web'))).source).toBe('web');
   });
-  it.each(['paused', 'rate_limit', 'out_of_bounds', 'expired', 'batch_budget_exceeded'] as const)('accepts refusal %s', (reason) => {
+  it.each(['paused', 'rate_limit', 'out_of_bounds', 'expired', 'batch_budget_exceeded', 'tile_full'] as const)('accepts refusal %s', (reason) => {
     expect(parse(notifierPush(notificationEvent('pixel-rejected', 'discord', reason))).result).toMatchObject({ type: 'pixel-rejected', reason });
   });
   it.each([null, [], {}, { message: {} }, { ...notifierPush(), subscription: 'other' }])('rejects malformed envelopes %j', (body) => {

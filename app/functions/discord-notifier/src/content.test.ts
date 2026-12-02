@@ -9,7 +9,7 @@ it('formats processed counts without claiming ignored pixels were drawn', () => 
 });
 it.each([
   ['paused', 'pause'], ['rate_limit', 'Quota'], ['out_of_bounds', 'Coordonnées'],
-  ['expired', 'ancienne'], ['batch_budget_exceeded', 'limites'],
+  ['expired', 'ancienne'], ['batch_budget_exceeded', 'limites'], ['tile_full', 'pleine'],
 ] as const)('formats a deterministic safe refusal for %s', (reason, expected) => {
   const result = { type: 'pixel-rejected' as const, applied_pixels: 0, ignored_pixels: 0, reason };
   const content = originalResponseContent(result);

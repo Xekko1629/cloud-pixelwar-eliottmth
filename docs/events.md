@@ -59,8 +59,9 @@ Les autres champs (`event_id`, `occurred_at`, `source`, `actor`, `payload`) ne v
 |---|---|---|---|
 | `discord-command` | `discord-proxy` (après réponse différée `type: 5`) | `command-worker` | BOT-03, BOT-04 |
 | `pixel-draw` | `web-proxy` (`POST /api/pixels`, un message par pixel accordé de la requête, [ADR-0014](adr/0014-un-evenement-par-pixel.md), [ADR-0017](adr/0017-quota-reserve-avant-publication.md)) ; `command-worker` pour `/draw` (`source = discord`) | `draw-worker` | DRAW-01, DRAW-02, BOT-04 |
-| `pixel-processed` | `draw-worker`, un message par `pixel-draw` | `discord-notifier` (acquitte sans action les résultats `source = web`) | DRAW-02, BOT-05 |
-| `pixel-rejected` | `draw-worker`, un message par `pixel-draw` | `discord-notifier` | DRAW-02, BOT-05 |
+| `pixel-processed` | `draw-worker`, un message par `pixel-draw` ; `draw-shard-<i>` pour un pixel Discord ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)) | `discord-notifier` (acquitte sans action les résultats `source = web`) | DRAW-02, BOT-05 |
+| `pixel-rejected` | `draw-worker`, un message par `pixel-draw` ; `draw-shard-<i>` pour un pixel Discord ; `command-worker` quand le `quota-reserver` refuse un pixel Discord (ADR-0018) | `discord-notifier` | DRAW-02, BOT-05 |
+| `pixel-draw-web` | Avec `enable_draw_shards` (dev) : `web-proxy` et `command-worker` (`/draw`), même contrat que `pixel-draw` plus l'attribut `shard` | `draw-shard-<i>`, abonnement filtré `attributes.shard = "<i>"` | DRAW-05 (ADR-0018) |
 | `command-rejected` | `command-worker` (`/admin` ou `/snapshot` non autorisé) | `discord-notifier` (réponse du refus) | BOT-04, BOT-08 |
 | `admin-requested` | `command-worker` (`/admin`, après autorisation) | `admin-worker` | BOT-04, BOT-08, DATA-04 |
 | `render-requested` | `command-worker` (`/get`) | `render-worker` | BOT-04, BOT-06 |
@@ -179,6 +180,7 @@ Motifs de rejet (`reason`) :
 | `out_of_bounds` | Pixel hors des limites courantes de la grille (`config/global`) |
 | `batch_budget_exceeded` | Le lot dépasserait le budget de documents d'une transaction |
 | `expired` | Demande plus vieille que 14 jours (`MAX_DRAW_AGE_MS`) : rejeu tardif |
+| `tile_full` | Draw shards seulement (ADR-0018) : le document de la tuile approche 1 Mio |
 
 `invalid_pixel` n'est pas un motif de rejet : un pixel invalide est refusé avant publication (section 3.2). Le refus d'autorisation passe par `command-rejected` (section 3.7).
 

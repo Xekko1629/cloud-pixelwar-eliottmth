@@ -34,7 +34,7 @@ export function createPixelMetrics(meter: Meter) {
 
 export type FunctionOutcome = 'published' | 'rejected' | 'updated' | 'expired' | 'skipped_web' | 'served' | 'error';
 export type FunctionReason = 'none' | 'paused' | 'rate_limit' | 'out_of_bounds' | 'expired' | 'unknown_interaction' | 'batch_budget_exceeded' |
-  'unauthorized' | 'network' | 'http' | 'rate_limited' | 'invalid_clock' | 'publish' | 'processing' | 'empty' | 'too_large';
+  'unauthorized' | 'network' | 'http' | 'rate_limited' | 'invalid_clock' | 'publish' | 'processing' | 'empty' | 'too_large' | 'tile_full';
 export interface DrawObservation {
   source: PixelSource;
   type: 'pixel-processed' | 'pixel-rejected';
@@ -46,7 +46,7 @@ export interface DrawObservation {
   processed_at: string;
 }
 const outcomes = ['published', 'rejected', 'updated', 'expired', 'skipped_web', 'served', 'error'];
-const reasons = ['none', 'paused', 'rate_limit', 'out_of_bounds', 'expired', 'unknown_interaction', 'batch_budget_exceeded', 'unauthorized', 'network', 'http', 'rate_limited', 'invalid_clock', 'publish', 'processing', 'empty', 'too_large'];
+const reasons = ['none', 'paused', 'rate_limit', 'out_of_bounds', 'expired', 'unknown_interaction', 'batch_budget_exceeded', 'unauthorized', 'network', 'http', 'rate_limited', 'invalid_clock', 'publish', 'processing', 'empty', 'too_large', 'tile_full'];
 
 /** Seconds. The SDK defaults jump from 0 to 5: a p95 below 5 s would be a guess (OBS-06). */
 export const RESULT_AGE_BUCKETS = [0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 45, 60, 90, 120, 300];

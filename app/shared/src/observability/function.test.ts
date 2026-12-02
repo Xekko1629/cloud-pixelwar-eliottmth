@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { memoryTelemetry } from '../../testing/telemetry';
-import { SLOW_FLUSH_MS, createFunctionTelemetry } from './function';
+import { SLOW_FLUSH_MS, createFunctionTelemetry, createResultMetrics } from './function';
 import { RESULT_AGE_BUCKETS } from './metrics';
 
 const instances: ReturnType<typeof memoryTelemetry>[] = [];
@@ -154,5 +154,36 @@ describe('function instrumentation', () => {
     const write = vi.fn(); const telemetry = createFunctionTelemetry('command-worker', { writeLog: write });
     expect(write).not.toHaveBeenCalled();
     await telemetry.message('discord-command', attributes, async (op) => { op.outcome('published'); });
+  });
+});
+
+describe('batch result metrics (draw-shard)', () => {
+  it('records the same draw result metrics as a worker, exported by flush()', async () => {
+    const { runtime, metrics } = make('draw-shard');
+    const write = vi.fn();
+    const shard = createResultMetrics('draw-shard', { getRuntime: () => runtime, writeLog: write });
+    shard.record({ ...result, source: 'web' });
+    shard.record({ ...result, source: 'web', applied_pixels: 0, ignored_pixels: 1 });
+    await shard.flush();
+    const data = metrics.getMetrics().at(-1)!.scopeMetrics.flatMap((scope) => scope.metrics);
+    const pixels = data.find((metric) => metric.descriptor.name === 'pixelwar.draw.result_pixels')!;
+    expect(pixels.dataPoints.find((point) => point.attributes.category === 'applied')?.value).toBe(1);
+    expect(pixels.dataPoints.find((point) => point.attributes.category === 'ignored')?.value).toBe(1);
+    expect(data.some((metric) => metric.descriptor.name === 'pixelwar.draw.result_age')).toBe(true);
+    expect(data.some((metric) => metric.descriptor.name === 'pixelwar.function.attempts')).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+  });
+  it('never throws: a broken runtime or an invalid result is logged', async () => {
+    const write = vi.fn();
+    const broken = createResultMetrics('draw-shard', { getRuntime: () => { throw new Error('no sdk'); }, writeLog: write });
+    broken.record({ ...result });
+    await broken.flush();
+    const { runtime } = make('draw-shard');
+    const shard = createResultMetrics('draw-shard', { getRuntime: () => runtime, writeLog: write });
+    shard.record({ ...result, applied_pixels: -1 });
+    vi.spyOn(runtime, 'flushRequest').mockRejectedValueOnce(new Error('export'));
+    await shard.flush();
+    await vi.waitFor(() => expect(write.mock.calls.map(([line]) => JSON.parse(line).event_type))
+      .toEqual(expect.arrayContaining(['telemetry.initialization_failed', 'telemetry.operation_failed', 'telemetry.flush_failed'])));
   });
 });

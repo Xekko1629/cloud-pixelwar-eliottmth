@@ -31,7 +31,7 @@ export interface DrawResult {
   applied_pixels: number;
   ignored_pixels: number;
   regions: string[];
-  reason?: 'expired' | 'paused' | 'out_of_bounds' | 'batch_budget_exceeded' | 'rate_limit';
+  reason?: 'expired' | 'paused' | 'out_of_bounds' | 'batch_budget_exceeded' | 'rate_limit' | 'tile_full';
   quota?: RateLimitDecision;
 }
 export class DrawProcessingError extends Error {

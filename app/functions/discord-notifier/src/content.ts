@@ -6,6 +6,8 @@ const refusals: Record<RejectReason, string> = {
   out_of_bounds: 'Coordonnées hors de la grille. Aucun pixel de cette demande n’a été dessiné.',
   expired: 'Cette demande est trop ancienne et n’a pas été dessinée.',
   batch_budget_exceeded: 'Ce lot dépasse les limites de traitement. Aucun pixel de cette demande n’a été dessiné.',
+  // Draw shards (ADR-0018): the metadata document of the tile is near its 1 MiB limit.
+  tile_full: 'La zone est pleine : ce pixel n’a pas été dessiné.',
 };
 export function originalResponseContent(result: ResultSummary) {
   if (result.type === 'command-rejected') {

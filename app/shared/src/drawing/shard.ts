@@ -51,7 +51,14 @@ const FAILED_PRECONDITION = 9;
 const ALREADY_EXISTS = 6;
 
 export type ShardRejection = 'expired' | 'paused' | 'out_of_bounds' | 'tile_full';
-export type ShardOutcome = { type: 'applied' } | { type: 'ignored' } | { type: 'rejected'; reason: ShardRejection };
+/** What the batch decided for one pixel, before it is stamped with the batch time. */
+type ShardDecision = { type: 'applied' } | { type: 'ignored' } | { type: 'rejected'; reason: ShardRejection };
+/**
+ * Settled outcome of one pixel. processed_at and canvas_version are those of its batch, so a
+ * Discord result (shardResult) can be built from it; region is the one an applied pixel changed.
+ */
+export type ShardOutcome = ({ type: 'applied'; region: string } | { type: 'ignored' } | { type: 'rejected'; reason: ShardRejection })
+  & { processed_at: string; canvas_version: number };
 
 /** One line per batch (not per pixel): what the experiment measures. */
 export interface ShardBatchEvent {
@@ -74,6 +81,8 @@ export interface ShardBatchEvent {
   deltas: number;
   /** Commits refused by a precondition (another writer) or by a tile created meanwhile. */
   conflicts: number;
+  /** users/{uid}.last_rejection written for the refusals of the batch (one per user, best effort). */
+  rejection_writes: number;
   /** How long the oldest pixel waited in the queue before its batch started. */
   wait_ms: number;
   /** Tile reads, summed over packets. */
@@ -108,7 +117,7 @@ interface Item {
   queued_at: number;
   resolve: (outcome: ShardOutcome) => void;
   reject: (error: unknown) => void;
-  outcome?: ShardOutcome;
+  outcome?: ShardDecision;
   error?: unknown;
 }
 
@@ -368,20 +377,42 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
     if (config && config.value.canvas_version === cfg.canvas_version) config.value = { ...config.value, bounds };
   };
 
+  /**
+   * GET /api/state shows the last refusal of a user (DRAW-04). One update per user and batch,
+   * with the most recent refused event: a refusal is already acknowledged, so a failed write
+   * (missing user document, contention) is skipped, never retried by Pub/Sub. The quota-reserver
+   * writes the quota and pause refusals before publication; the shard writes the others.
+   */
+  const recordRejections = async (refused: Item[], now: number, event: ShardBatchEvent) => {
+    const latest = new Map<string, Item>();
+    for (const item of refused) {
+      const previous = latest.get(item.command.author.uid);
+      if (!previous || compareEvents(previous.command, item.command) < 0) latest.set(item.command.author.uid, item);
+    }
+    if (!latest.size) return;
+    const at = Timestamp.fromMillis(now);
+    const writes = await Promise.allSettled([...latest.values()].map(async (item) => ref(`${COLLECTIONS.users}/${item.command.author.uid}`).update({
+      last_rejection: { event_id: item.command.event_id, reason: (item.outcome as { reason: ShardRejection }).reason, at }, updated_at: at,
+    })));
+    event.rejection_writes += writes.filter((write) => write.status === 'fulfilled').length;
+  };
+
   const runBatch = async (items: Item[]) => {
     const started = performance.now();
     const event: ShardBatchEvent = {
       pixels: items.length, applied: 0, ignored: 0, rejected: 0, rejected_reasons: {}, age_ms: null, failed: 0, tiles: 0, tile_reads: 0, packets: 0,
-      deltas: 0, conflicts: 0, wait_ms: Math.round(started - items[0].queued_at), read_ms: 0, write_ms: 0,
+      deltas: 0, conflicts: 0, rejection_writes: 0, wait_ms: Math.round(started - items[0].queued_at), read_ms: 0, write_ms: 0,
       batch_ms: 0, cached_tiles: 0, cached_bytes: 0,
     };
+    let stamp: { processed_at: string; canvas_version: number } | undefined;
     try {
       const now = processingTime(base.now, base.delta_ttl_ms);
       const cfg = await loadConfig(now);
+      stamp = { processed_at: new Date(now).toISOString(), canvas_version: cfg.canvas_version };
       const tiles = new Map<string, TileGroup>();
       for (const item of items) {
         try { assertNotFuture(item.command, now); } catch (error) { item.error = error; continue; }
-        // Refusals are logged and acknowledged; last_rejection is not written (known limit).
+        // Refusals are acknowledged; the handler records them in users/{uid}.last_rejection.
         if (now - item.command.occurred_ms > MAX_DRAW_AGE_MS) item.outcome = { type: 'rejected', reason: 'expired' };
         else if (cfg.paused) item.outcome = { type: 'rejected', reason: 'paused' };
         else if (!isInsideGrid(item.pixel, cfg.size)) item.outcome = { type: 'rejected', reason: 'out_of_bounds' };
@@ -409,6 +440,7 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
           catch (error) { for (const item of written) item.error = error; }
         }
       }
+      await recordRejections(items.filter((item) => !item.error && item.outcome?.type === 'rejected'), now, event);
     } catch (error) {
       // Unexpected: nothing is acknowledged. A pixel already written is ignored when redelivered.
       for (const item of items) item.error ??= error;
@@ -417,13 +449,17 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
       const ended = base.now();
       const ages: number[] = [];
       for (const item of items) {
-        if (item.error !== undefined || !item.outcome) { event.failed += 1; item.reject(item.error ?? new Error('Pixel left unsettled')); continue; }
+        if (item.error !== undefined || !item.outcome || !stamp) { event.failed += 1; item.reject(item.error ?? new Error('Pixel left unsettled')); continue; }
         if (item.outcome.type === 'rejected') {
           event.rejected += 1;
           event.rejected_reasons[item.outcome.reason] = (event.rejected_reasons[item.outcome.reason] ?? 0) + 1;
         } else event[item.outcome.type] += 1;
         ages.push(ended - item.command.occurred_ms);
-        item.resolve(item.outcome);
+        const { outcome } = item;
+        if (outcome.type === 'applied') {
+          const located = locatePixel(item.pixel.x, item.pixel.y);
+          item.resolve({ type: 'applied', region: regionId(located.rx, located.ry), ...stamp });
+        } else item.resolve({ ...outcome, ...stamp });
       }
       if (ages.length) {
         ages.sort((a, b) => a - b);
@@ -453,7 +489,7 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
 
   return {
     /**
-     * Queues one web pixel (ADR-0014: one event per pixel) and settles after the batch that
+     * Queues one pixel, web or Discord (ADR-0014: one event per pixel) and settles after the batch that
      * contains it: applied, ignored (not more recent than the stored one) or rejected. Throws
      * DrawProcessingError('invalid_command') for a malformed command (400), any other error
      * means "not written, redeliver" (503).

@@ -1,4 +1,4 @@
-# ADR-0018 · Un propriétaire par région pour les pixels web (« draw-shards »)
+# ADR-0018 · Un propriétaire par région pour les pixels (« draw-shards »)
 
 - **Statut** : Proposé
 - **Date** : 2026-12-01
@@ -27,8 +27,8 @@
 - Le `web-proxy` publie chaque pixel web sur un **nouveau topic** `pixel-draw-web`, avec
   l'attribut `shard`. Un abonnement push **filtré** par shard (`attributes.shard = "i"`)
   le livre au service `draw-shard-i` (`max_instances = 1`, concurrence 1 000).
-- Discord reste sur `pixel-draw` et le `draw-worker` (il a besoin du quota dans le worker
-  et d'un résultat par commande).
+- Discord passe aussi par les shards quand le flag est actif (section 4) : un seul
+  flag bascule le web et Discord ensemble.
 
 ### 2. Écriture par lots, en mémoire
 
@@ -50,6 +50,31 @@
 - Refus volontaires acquittés : `expired`, `paused`, `out_of_bounds`, `tile_full` (près
   de la limite de 1 Mio par document).
 - Une DLQ par shard après 20 livraisons.
+
+### 4. Discord derrière le même flag (02/12/2026)
+
+Les shards remplacent le `draw-worker` pour tous les pixels. Bascule en deux PR : celle-ci
+fait passer Discord par les shards derrière `enable_draw_shards` ; la suivante supprimera
+le `draw-worker`, `processed_events`, le topic `pixel-draw` et le flag.
+
+- **Quota** : le `command-worker` réserve le pixel auprès du `quota-reserver`
+  (`reservation_id` = `event_id` de la commande, comme ADR-0017 pour le web). Accordé :
+  publié sur `pixel-draw-web` avec l'attribut `shard`. Refusé : le `command-worker`
+  publie lui-même le `pixel-rejected` (`rate_limit` ou `paused`), avec le
+  `canvas_version` que renvoie désormais le `quota-reserver`.
+- **Résultat** : après le commit du lot, le shard publie `pixel-processed` ou
+  `pixel-rejected` pour un pixel Discord, au même format que le `draw-worker`
+  (`event_id` et `result_id` stables). Échec de publication : `503`, Pub/Sub relivre.
+- **`last_rejection`** : écrit au mieux par le shard, une fois par utilisateur et par lot
+  (le refus le plus récent), hors du commit des tuiles.
+- **Métriques** : le shard émet `pixelwar.draw.result_pixels` et `pixelwar.draw.result_age`
+  avec les mêmes noms et attributs que le `draw-worker`, une fois par pixel, exportées au
+  plus toutes les 10 s.
+- **Nouveau motif** `tile_full` côté `discord-notifier` (tuile proche de 1 Mio).
+- **Grafana** : non modifié ici. Les panneaux File, Refus et Instances filtrent sur
+  `draw-worker` et ne voient pas les shards ; les métriques OTel ci-dessus, si. La PR de
+  suppression remplacera `="draw-worker"` par `=~"draw-worker|draw-shard-.*"` dans le
+  tableau de bord.
 
 ## Résultats (dev, 01/12/2026)
 
@@ -91,8 +116,12 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
 7. **Pixels perdus en silence** : un message dont l'attribut `shard` ne correspond à aucun
    abonnement est supprimé par Pub/Sub (web-proxy et abonnements en désaccord sur N,
    abonnement recréé). Un message bloqué en DLQ plus de 7 jours est perdu.
-8. **Refus non tracés** : `last_rejection` n'est pas écrit par le shard ; à réintroduire
-   avant la prod.
+8. **`last_rejection` au mieux** : écrit après le commit, hors transaction. Un échec
+   d'écriture n'est que journalisé ; le pixel reste refusé.
+9. **Rejeu Discord après commit** : sans `processed_events`, une commande relivrée après
+   le commit de son pixel est jugée « ignorée » (pas plus récente que le pixel stocké).
+   La réponse Discord peut alors dire « ignoré » au lieu de « appliqué ». Le pixel et le
+   quota restent exacts (testé sur émulateur).
 
 ## Options écartées
 
@@ -118,6 +147,7 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
   IAM) : ≈ 14 ressources Terraform chacun.
 - Le parcours est derrière `enable_draw_shards` (dev uniquement) ; le couper rend au
   `web-proxy` le topic `pixel-draw`.
-- Avant la prod : `last_rejection`, alertes sur les DLQ et sur `push_request_count` des
-  abonnements des shards, puis migration de Discord (quota réservé dans le
-  `command-worker`, comme ADR-0017).
+- Le `command-worker` appelle le `quota-reserver` (`run.invoker`) et publie sur
+  `pixel-rejected` ; les shards publient sur `pixel-processed` et `pixel-rejected`.
+- Avant la prod : alertes sur les DLQ et sur `push_request_count` des abonnements des
+  shards, suppression du `draw-worker` (seconde PR) et requêtes Grafana élargies.
