@@ -176,3 +176,26 @@ supprimé à 14:19:52 (`gcloud pubsub subscriptions seek`).
   compte (`config/global` n'a pas changé depuis 12:48).
 - Le 13:04–13:05 à 56 instances : 1 961 pixels en DLQ après 10 livraisons.
 - Suite : groupes de 128, reprises rapides, 20 livraisons ([profil](draw-worker.md)).
+
+## Expérience draw-shards (01/12, dev)
+
+Décision et limites : [ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md).
+Outil : `npm run loadtest -- publish ... --topic pixel-draw-web --shards N`, puis
+`loadtest shard-report` sur les lignes `draw.shard.batch` de tous les `draw-shard-i`.
+Run files et logs : `~/pixelwar-loadtest/` (`shard-hot-1`, `shards4-dispersed`,
+`site-bloc-logs`, `top4-a`, `top4-b`, `top4-logs`).
+
+| Heure (UTC) | Charge | Shards | Débit | `429` | Autres refus push |
+| --- | --- | --- | --- | --- | --- |
+| 11:23 | 1 compte, 40 000 px, zone x 99 328, y 51 200 | 1 | ≈ 340 px/s en moyenne, ≈ 1 030 en pic | 3 612 | — |
+| 13:29 | 20 000 comptes × 2 px, 2 000 px/s, x 110 000, y 30 000, `--spread 64` | 4 | ≈ 1 186 px/s en moyenne, 1 340 en régime établi | 0 | — |
+| 13:35 | pinceau sur le site, ≈ 27 000 px, une région | 4 (1 sollicité) | ≈ 360 px/s en moyenne, ≈ 690 en pic | 1 859 | — |
+| 14:12 | 2 × (4 comptes × 20 000 px), 2 × 2 000 px/s, 8 blocs denses (x 143 360 et 145 408, y 30 720), 2 par shard | 4 | ≈ 3 036 px/s en pic (10 s), ≈ 575 en moyenne | 2 590 | 4 = 0 ; 10 701 `500`/`503` sur le shard 3 |
+
+- Tous les pixels écrits (tuiles relues dans Firestore), 0 conflit, 0 DLQ.
+- Écritures Firestore par pixel : 0,06 à 0,10 en dense, 2,06 en dispersé.
+- 14:12 : les `500`/`503` sont comptés par Pub/Sub (`push_request_count`) mais absents
+  de Cloud Run ; ils expliquent la traîne (dernier lot à 14:17:23, file du shard 3 à
+  19 362 messages, plus vieux message 227 s). Lots de 77 ms en médiane.
+- Coût mesuré du test de 14:12 : 272 s d'instance, 436 Mo Pub/Sub, ≈ 14 200 écritures,
+  soit ≈ 0,05 $.

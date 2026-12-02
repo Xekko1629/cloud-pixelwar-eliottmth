@@ -39,6 +39,7 @@ contexte, contraintes techniques, choix retenu, alternatives et conséquences.
 | [0015](0015-temps-reel-listeners-firestore-navigateur.md) | Temps réel : listeners Firestore dans le navigateur, lecture seule des deltas et de la config | Accepté |
 | [0016](0016-proxy-discord-en-go.md) | Proxy Discord en Go (runtime `go126`), publication REST et équivalence vérifiée avec la version TypeScript | Proposé |
 | [0017](0017-quota-reserve-avant-publication.md) | Quota web réservé une fois par requête par `quota-reserver`, avant la publication ; le `draw-worker` n'écrit plus `users/{uid}` pour un pixel web accepté | Proposé |
+| [0018](0018-draw-shards-proprietaire-par-region.md) | Pixels web écrits par un propriétaire par région (`draw-shard-i`, abonnements filtrés sur `pixel-draw-web`), par lots en mémoire, acquittés après l'écriture ; limites mesurées et hypothèses | Proposé |
 
 Le build des sources est décrit par l'ADR-0009. Pour les procédures exécutables,
 consulter [Installation et déploiement](../deployment.md).

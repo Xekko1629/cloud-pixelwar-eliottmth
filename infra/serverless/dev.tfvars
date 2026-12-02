@@ -23,7 +23,7 @@ realtime_extra_referrers = ["http://localhost:5173/*"]
 # Far-view pyramid (DATA-05c): overview-worker every minute and signed URLs of the tile-reader.
 enable_overview = true
 
-# draw-shards experiment (01/12/2026, step 3): web pixels go through pixel-draw-web to 4 shards,
+# draw-shards experiment (01/12/2026, step 3): web pixels go through pixel-draw-web to 8 shards,
 # each the owner of its regions. Turn off after the decision of 04/12, once backlogs are empty.
 enable_draw_shards = true
-draw_shard_count   = 4
+draw_shard_count   = 8

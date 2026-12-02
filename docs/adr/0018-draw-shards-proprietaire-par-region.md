@@ -1,0 +1,123 @@
+# ADR-0018 · Un propriétaire par région pour les pixels web (« draw-shards »)
+
+- **Statut** : Proposé
+- **Date** : 2026-12-01
+- **Tickets** : DRAW-05 (#64). S'appuie sur [ADR-0014](0014-un-evenement-par-pixel.md) (un événement par pixel) et [ADR-0017](0017-quota-reserve-avant-publication.md) (quota réservé avant publication) ; complète [ADR-0002](0002-broker-pubsub-push.md) pour le topic `pixel-draw-web`.
+- **Références** : [Filtres d'abonnement Pub/Sub](https://cloud.google.com/pubsub/docs/subscription-message-filter) · [Abonnements push](https://cloud.google.com/pubsub/docs/push) · [Bonnes pratiques Firestore](https://cloud.google.com/firestore/docs/best-practices) · [Concurrence Cloud Run](https://cloud.google.com/run/docs/about-concurrency) · [`docs/draw-throughput.md`](../draw-throughput.md)
+
+## Contexte
+
+- Le `draw-worker` accepte n'importe quel pixel sur n'importe quelle instance. Deux
+  instances qui écrivent la même tuile s'annulent en transaction, et chaque pixel écrit un
+  document `processed_events` et publie un `pixel-processed`.
+- Mesures de départ en dev ([détail](../draw-throughput.md)) : **≈ 427 px/s** pour
+  20 000 comptes × 2 pixels dispersés (30/11, 5 instances) et **≈ 73 à 119 px/s** pour
+  un seul compte qui dessine 20 000 pixels dans une zone.
+- But du projet : montrer qu'une solution **serverless** tient des milliers, puis des
+  millions de comptes qui posent chacun quelques pixels (quota de base : 20 pixels par
+  minute), avec un coût proche de 0 au repos.
+
+## Décision
+
+### 1. Un seul écrivain par région
+
+- La grille est découpée en régions de 1 024 × 1 024 px (256 tuiles). Chaque région a un
+  propriétaire fixe : `drawShardOf = FNV-1a(regionId) % N`
+  (`app/shared/src/grid/shard-routing.ts`), avec N de 1 à 8 en Terraform.
+- Le `web-proxy` publie chaque pixel web sur un **nouveau topic** `pixel-draw-web`, avec
+  l'attribut `shard`. Un abonnement push **filtré** par shard (`attributes.shard = "i"`)
+  le livre au service `draw-shard-i` (`max_instances = 1`, concurrence 1 000).
+- Discord reste sur `pixel-draw` et le `draw-worker` (il a besoin du quota dans le worker
+  et d'un résultat par commande).
+
+### 2. Écriture par lots, en mémoire
+
+- Le shard (`app/shared/src/drawing/shard.ts`) garde ses tuiles en cache (LRU borné à
+  256 Mio estimés) et regroupe les pixels pendant **100 ms** (envoi anticipé à 2 000).
+  Il écrit chaque tuile modifiée une fois par lot, avec ses deltas, dans un `WriteBatch`
+  atomique.
+- **Aucune écriture aveugle** : `update` avec précondition `lastUpdateTime` (ou `create`
+  pour une tuile neuve). Une seconde instance pendant un déploiement, ou un cache périmé,
+  échoue sur la précondition, relit et rejoue.
+- Idempotence par la règle « le plus récent gagne » (`occurred_at`, puis `event_id`) : un
+  rejeu n'écrit rien et ne produit pas de delta. Plus de `processed_events` ni de
+  `pixel-processed` pour le web.
+
+### 3. Acquittement après l'écriture
+
+- Le shard ne répond `204` qu'après le commit du lot qui contient le pixel ; sinon `503`
+  et Pub/Sub relivre. Un arrêt d'instance avant le commit ne perd rien.
+- Refus volontaires acquittés : `expired`, `paused`, `out_of_bounds`, `tile_full` (près
+  de la limite de 1 Mio par document).
+- Une DLQ par shard après 20 livraisons.
+
+## Résultats (dev, 01/12/2026)
+
+| Test | Shards | Débit | Remarques |
+| --- | --- | --- | --- |
+| Zone chaude, 40 000 px, un compte (11:23) | 1 | ≈ 340 px/s en moyenne, ≈ 1 030 px/s en pic | 3 612 × `429`, 0,10 écriture Firestore par pixel |
+| Dispersé, 20 000 comptes × 2 px (13:29) | 4 | **≈ 1 186 px/s** en moyenne, 1 340 en régime établi | 0 `429`, 2,06 écritures par pixel |
+| Dessin au pinceau sur le site (13:35) | 4 (1 sollicité) | ≈ 360 px/s en moyenne, ≈ 690 en pic | 1 859 × `429`, attente jusqu'à 29 s |
+| Dense et équilibré, 8 blocs, 160 000 px (14:12) | 4 | **≈ 3 036 px/s en pic** (≈ 760 par shard), ≈ 575 en moyenne | traîne de 4 min 38, voir limite n° 1 |
+
+Sur les quatre tests : tous les pixels écrits (vérifiés dans Firestore), 0 conflit, 0
+message en DLQ. Coût mesuré du test le plus lourd : ≈ 0,05 $.
+
+Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontré** avec
+4 shards (l'outil de charge plafonne à 2 000 px/s envoyés, les shards ont tenu 1 340) ;
+> 1 000 px/s sur une seule zone n'est **pas atteint** (un shard tient ≈ 760 px/s en pic).
+
+## Limites connues et hypothèses
+
+1. **Livraisons push refusées avant le conteneur.** Test du 01/12 à 14:12 : Pub/Sub a
+   compté 4 820 × `500` et 5 881 × `503` vers `draw-shard-3`, que Cloud Run n'a jamais vus
+   (ni requête, ni log, ni métrique). Chaque refus est relivré 10 à 60 s plus tard : la
+   file a atteint 19 362 messages et le plus vieux 227 s. Le shard n'était pas saturé
+   (lots de 77 ms en médiane, ≤ 721 requêtes ouvertes).
+   *Hypothèse* : la couche d'entrée de Cloud Run refuse quand une seule instance reçoit
+   environ 1 000 requêtes par seconde. Un pixel = un message = une requête push.
+2. **Une région = un shard = une instance.** Un dessin dense reste borné à ≈ 760 px/s,
+   quel que soit N. Le hash ne garantit pas l'équilibre : deux régions actives peuvent
+   tomber sur le même shard.
+3. **Mesuré à 4 shards seulement.** L'extrapolation à 8 (≈ 6 000 px/s en pic) suppose une
+   croissance linéaire. Changer N déplace des régions entre shards : à faire file vide.
+4. **Firestore en dispersé** : ≈ 2 écritures par pixel. À 33 000 px/s (100 000 comptes
+   au quota maximal), ce serait ≈ 66 000 écritures par seconde, au-delà de la montée en
+   charge recommandée (500 écritures/s puis +50 % toutes les 5 minutes). Non mesuré.
+5. **Démarrage à froid** : ≈ 4 s pour le premier lot d'un shard à 0 instance.
+6. **Angle mort d'observabilité** : les refus de la limite n° 1 n'existent que dans la
+   métrique Pub/Sub `push_request_count` (`response_class` autre que `ack`). Une alerte
+   doit la surveiller, pas seulement les logs Cloud Run.
+7. **Pixels perdus en silence** : un message dont l'attribut `shard` ne correspond à aucun
+   abonnement est supprimé par Pub/Sub (web-proxy et abonnements en désaccord sur N,
+   abonnement recréé). Un message bloqué en DLQ plus de 7 jours est perdu.
+8. **Refus non tracés** : `last_rejection` n'est pas écrit par le shard ; à réintroduire
+   avant la prod.
+
+## Options écartées
+
+- **Pull (worker pool Cloud Run)** : supprime l'entrée HTTP et la limite n° 1, mais impose
+  des instances allumées en permanence (≈ 50 $ par mois et par shard) et une image de
+  conteneur. Contraire au but : un coût qui part de 0 et suit le nombre d'utilisateurs.
+  Pertinent seulement avec un trafic élevé et permanent.
+- **Regrouper les pixels d'une requête par message** : réduit les requêtes push pour un
+  gros dessin, mais pas pour des millions de comptes qui posent chacun un pixel.
+- **Regrouper entre utilisateurs dans le `web-proxy`** (fenêtre de ≈ 25 ms, un message par
+  shard) : la réponse la plus probable à la limite n° 1 sans quitter le serverless, et
+  moins de facturation Pub/Sub. Non retenu pour l'échéance : change le contrat de
+  `pixel-draw-web`, ≈ 1 jour de travail. Piste suivante si la limite n° 1 est confirmée.
+- **Délai de relivraison plus court** (`minimum_backoff` 1 s) : raccourcit la traîne mais
+  ne supprime pas les refus.
+- **Plusieurs instances par shard** : casse l'écrivain unique (cache faux, conflits).
+
+## Conséquences
+
+- Le débit web dépend du nombre de shards, sans coût au repos : chaque shard est une
+  fonction push qui retombe à 0 instance.
+- Nouvelles ressources par shard (service, abonnement filtré, DLQ, comptes de service,
+  IAM) : ≈ 14 ressources Terraform chacun.
+- Le parcours est derrière `enable_draw_shards` (dev uniquement) ; le couper rend au
+  `web-proxy` le topic `pixel-draw`.
+- Avant la prod : `last_rejection`, alertes sur les DLQ et sur `push_request_count` des
+  abonnements des shards, puis migration de Discord (quota réservé dans le
+  `command-worker`, comme ADR-0017).

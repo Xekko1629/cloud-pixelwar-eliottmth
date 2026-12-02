@@ -80,10 +80,10 @@ export function summarizeShard(run: RunRecord, entries: unknown[]): ShardReport 
   };
 }
 
-/** Logging filter for the run: the draw-shard batches since its start. */
+/** Logging filter for the run: the batches of every draw-shard-<i> since its start. */
 export function shardLogFilter(run: RunRecord): string {
   return [
-    'resource.type="cloud_run_revision"', 'resource.labels.service_name="draw-shard"',
+    'resource.type="cloud_run_revision"', 'resource.labels.service_name=~"^draw-shard-"',
     'jsonPayload.event_type="draw.shard.batch"', `timestamp>="${run.started_at}"`,
   ].join(' AND ');
 }
