@@ -150,6 +150,12 @@ describe('draw-shard wiring', () => {
     await lazy(webDrawEvent() as never); await lazy(webDrawEvent() as never);
     expect(create).toHaveBeenCalledTimes(1);
   });
+  it('forwards the correlation id to the writer, so the batch line can list it', async () => {
+    const writer = { submit: vi.fn(async () => ({ type: 'ignored' as const, ...stamp })), stats: vi.fn() } as unknown as ShardWriter;
+    const command = webDrawEvent() as never;
+    await lazySubmit(() => writer)(command, { correlation_id: 'stroke-1' });
+    expect(writer.submit).toHaveBeenCalledWith(command, { correlation_id: 'stroke-1' });
+  });
   it('reads the routing check from the environment, only when complete and valid', () => {
     expect(shardFromEnv({})).toBeUndefined();
     expect(shardFromEnv({ DRAW_SHARD_INDEX: '1' })).toBeUndefined();
