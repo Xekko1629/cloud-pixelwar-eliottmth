@@ -4,7 +4,7 @@ import { createLogger } from '@pixelwar/shared/observability/logger';
 import { createFunctionTelemetry, type FunctionTelemetry } from '@pixelwar/shared/observability/function';
 import { InvalidDrawRequest, MAX_BODY_BYTES, parseDrawBody, webDrawEvents } from './request';
 import { shardCount } from '@pixelwar/shared/grid';
-import { createDrawPublisher, type PublishDraw } from './publisher';
+import { createBatchDrawPublisher, createDrawPublisher, type PublishDraw, type PublishDrawBatch } from './publisher';
 import { createQuotaClient, type ReserveQuota } from './quota';
 
 const ROUTE = '/api/pixels';
@@ -13,6 +13,8 @@ interface Options {
   /** https://frontend-<project number>.<region>.run.app, the only origin allowed by CORS. */
   frontendOrigin?: string;
   publish?: PublishDraw;
+  /** Prototype: batch the granted pixels of the request instead of publishing one message each. */
+  publishBatch?: PublishDrawBatch;
   /** quota-reserver (ADR-0017): the quota of the request, reserved before any publication. */
   reserve?: ReserveQuota;
   now?: () => number;
@@ -54,7 +56,9 @@ export function createWebProxyHandler(options: Options): HttpFunction {
       return;
     }
     if (req.method !== 'POST') { res.set('Allow', 'POST').status(405).json({ error: 'method_not_allowed' }); return; }
-    if (!options.publish || !options.reserve || !options.frontendOrigin) { res.status(503).json({ error: 'unavailable' }); return; }
+    if ((!options.publish && !options.publishBatch) || !options.reserve || !options.frontendOrigin) {
+      res.status(503).json({ error: 'unavailable' }); return;
+    }
 
     // The gateway already answered 401 without a valid session; a missing identity here
     // means a misconfigured route or a call that bypassed the gateway.
@@ -85,6 +89,8 @@ export function createWebProxyHandler(options: Options): HttpFunction {
       res.status(429).json({ error: reservation.reason, retry_after_seconds: reservation.retry_after_seconds }); return;
     }
     const events = stroke.events.slice(0, reservation.granted);
+    const publish = options.publish;
+    const publishBatch = options.publishBatch;
 
     try {
       await telemetry.request(stroke.correlation_id, async (operation) => {
@@ -92,8 +98,11 @@ export function createWebProxyHandler(options: Options): HttpFunction {
         operation.outcome('error', 'publish');
         const attributes = operation.attributes();
         // Wait for every publication, failed or not: no work may remain after the response.
-        const results = await Promise.allSettled(events.map((event) => options.publish!(event, attributes)));
-        if (results.some((result) => result.status === 'rejected')) throw new Error('Publication failed');
+        if (publishBatch) await publishBatch(events, attributes);
+        else {
+          const results = await Promise.allSettled(events.map((event) => publish!(event, attributes)));
+          if (results.some((result) => result.status === 'rejected')) throw new Error('Publication failed');
+        }
         operation.outcome('published');
         operation.log('INFO', 'Web stroke published.', 'web.proxy.published');
       }, 'web.pixels.draw');
@@ -116,8 +125,15 @@ export function publisherFromEnv(env: NodeJS.ProcessEnv): PublishDraw | undefine
   return env.GOOGLE_CLOUD_PROJECT && env.PIXEL_DRAW_TOPIC && shards ? createDrawPublisher(env.GOOGLE_CLOUD_PROJECT, env.PIXEL_DRAW_TOPIC, shards) : undefined;
 }
 
+/** Prototype: same configuration as the single publisher; the handler prefers this one. */
+export function batchPublisherFromEnv(env: NodeJS.ProcessEnv): PublishDrawBatch | undefined {
+  const shards = shardCount(env.DRAW_SHARDS);
+  return env.GOOGLE_CLOUD_PROJECT && env.PIXEL_DRAW_TOPIC && shards ? createBatchDrawPublisher(env.GOOGLE_CLOUD_PROJECT, env.PIXEL_DRAW_TOPIC, shards) : undefined;
+}
+
 export const handleWebProxy = createWebProxyHandler({
   frontendOrigin: process.env.FRONTEND_ORIGIN,
   publish: publisherFromEnv(process.env),
+  publishBatch: batchPublisherFromEnv(process.env),
   reserve: process.env.QUOTA_RESERVER_URL?.startsWith('https://') ? createQuotaClient(process.env.QUOTA_RESERVER_URL) : undefined,
 });

@@ -90,6 +90,32 @@ describe('web-proxy', () => {
     expect(log.mock.calls.filter(([, , fields]) => fields.event_type === 'web.proxy.published')).toHaveLength(1);
   });
 
+  it('publishes one batch per request when the prototype publisher is configured', async () => {
+    const batch = vi.fn().mockResolvedValue('batch-id');
+    const { invoke, publish } = setup({ publish: undefined, publishBatch: batch });
+    const pixels = [{ x: 12, y: -40, color: 5 }, { x: 13, y: -40, color: 6 }];
+    const res = await invoke(request({ body: { pixels } }));
+    expect(batch).toHaveBeenCalledTimes(1);
+    const [events, attributes] = batch.mock.calls[0];
+    expect(events.map((event: { payload: { pixels: unknown[] } }) => event.payload.pixels[0])).toEqual(pixels);
+    expect(attributes).toMatchObject({ correlation_id: `${ID.slice(0, -2)}00` });
+    expect(publish).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(202);
+    expect(res.json).toHaveBeenCalledWith({
+      correlation_id: `${ID.slice(0, -2)}00`,
+      event_ids: events.map((event: { event_id: string }) => event.event_id),
+    });
+  });
+
+  it('answers 503 when the batch publication fails', async () => {
+    const batch = vi.fn().mockRejectedValue(new Error('synthetic batch failure'));
+    const { invoke, log } = setup({ publish: undefined, publishBatch: batch });
+    const res = await invoke();
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({ error: 'publish_unavailable' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('synthetic batch failure');
+  });
+
   it('answers 503 when one pixel of the stroke fails, after waiting for every publication', async () => {
     const settled: string[] = [];
     const publish = vi.fn(async (event: { payload: { pixels: { x: number }[] } }) => {

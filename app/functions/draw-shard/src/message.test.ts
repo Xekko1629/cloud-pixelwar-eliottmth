@@ -23,9 +23,10 @@ const reason = (body: unknown, applicationId: string | null = testApplication) =
 
 describe('parseShardPush', () => {
   it('reads one web pixel, with or without the shard attribute', () => {
+    const command = { event_id: webDrawEvent().event_id, occurred_at: new Date(drawNow).toISOString(), source: 'web' as const,
+      author: { uid: '423456789012345678', name: 'Synthetic user' }, pixels: [{ x: 0, y: 0, color: 2 }] };
     expect(parseShardPush(push(), subscription)).toEqual({
-      command: { event_id: webDrawEvent().event_id, occurred_at: new Date(drawNow).toISOString(), source: 'web',
-        author: { uid: '423456789012345678', name: 'Synthetic user' }, pixels: [{ x: 0, y: 0, color: 2 }] },
+      commands: [command], correlations: [webDrawEvent().correlation_id], command,
       discord: undefined, message_id: '123', correlation_id: webDrawEvent().correlation_id,
       traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01`, shard: undefined,
     });
@@ -34,6 +35,30 @@ describe('parseShardPush', () => {
   it('accepts every event the web-proxy publishes (same contract as pixel-draw)', () => {
     const { events } = webDrawEvents([{ x: 5, y: 6, color: 3 }, { x: 7, y: 8, color: 4 }], { uid: '423456789012345678', name: 'Synthetic user' }, drawNow);
     for (const event of events) expect(parseShardPush(push(event), subscription).command.pixels).toHaveLength(1);
+  });
+  it('reads the web-proxy batching prototype, one command per event', () => {
+    const { events, correlation_id } = webDrawEvents(
+      [{ x: 5, y: 6, color: 3 }, { x: 7, y: 8, color: 4 }], { uid: '423456789012345678', name: 'Synthetic user' }, drawNow,
+    );
+    const batch = { schema_version: 1, type: 'pixel-draw-batch', events };
+    const parsed = parseShardPush(push(batch, { correlation_id }), subscription);
+    expect(parsed.commands.map((command) => command.pixels[0])).toEqual([{ x: 5, y: 6, color: 3 }, { x: 7, y: 8, color: 4 }]);
+    expect(parsed.commands.map((command) => command.event_id)).toEqual(events.map((event) => event.event_id));
+    expect(parsed.correlations).toEqual(events.map((event) => event.correlation_id));
+    expect(parsed.command).toEqual(parsed.commands[0]);
+    expect(parsed.discord).toBeUndefined();
+    expect(parsed.correlation_id).toBe(correlation_id);
+  });
+  it('refuses an empty, oversized, mixed or duplicate batch', () => {
+    const { events, correlation_id } = webDrawEvents(
+      [{ x: 5, y: 6, color: 3 }, { x: 7, y: 8, color: 4 }], { uid: '423456789012345678', name: 'Synthetic user' }, drawNow,
+    );
+    const batch = { schema_version: 1, type: 'pixel-draw-batch', events };
+    expect(reason(push({ ...batch, events: [] }, { correlation_id }))).toBe('invalid_event');
+    expect(reason(push({ ...batch, events: Array.from({ length: 101 }, () => events[0]) }, { correlation_id }))).toBe('invalid_event');
+    expect(reason(push({ ...batch, events: [discordDrawEvent()] }, { correlation_id }))).toBe('invalid_event');
+    expect(reason(push({ ...batch, events: [events[0], events[0]] }, { correlation_id }))).toBe('invalid_event');
+    expect(reason(push(batch, { correlation_id: webDrawEvent().correlation_id }))).toBe('invalid_attributes');
   });
   it('refuses another subscription, a malformed envelope or data', () => {
     expect(reason({ ...push(), subscription: 'projects/demo-pixelwar-test/subscriptions/other' })).toBe('invalid_envelope');

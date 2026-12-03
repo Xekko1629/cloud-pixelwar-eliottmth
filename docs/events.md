@@ -110,6 +110,13 @@ Le `command-worker` revalide le message de bout en bout : `event_id`, `correlati
 
 Un message = un pixel ([ADR-0014](adr/0014-un-evenement-par-pixel.md), consigne de l'encadrant du 20/11) : `pixels` contient **exactement un** élément. Le tableau est conservé pour garder le contrat de DATA-02 ; un message avec 0 ou plusieurs pixels est invalide (`400`, puis DLQ). Un trait de brush devient une rafale d'événements unitaires.
 
+> **Prototype (branche `feature/web-proxy-batching`)** : le `web-proxy` peut transporter
+> plusieurs de ces événements dans une enveloppe `pixel-draw-batch` (100 au plus), pour
+> réduire le nombre de requêtes push ([détail](web-proxy-batching.md)). Chaque événement
+> interne garde le contrat ci-dessous, y compris `pixels` à exactement un élément. Le
+> `draw-shard` accepte l'enveloppe et le message unitaire ; Discord et l'outil de charge
+> restent unitaires. Ce n'est pas un changement d'ADR-0014 : un pixel reste un événement.
+
 | Champ | Type | Obligatoire | Contrainte | Origine |
 |---|---|---|---|---|
 | `pixels` | array | oui | Exactement 1 élément (ADR-0014) | `DEFAULT_MAX_BATCH_PIXELS = 500` (`app/shared/src/grid/constants.ts`) ; ADR-0007 (« 500 par défaut, configurable ») |

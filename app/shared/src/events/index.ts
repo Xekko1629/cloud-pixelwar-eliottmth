@@ -1,2 +1,3 @@
 export type { AdminCommand, DiscordContext, OutputType, RoutedDiscordEvent } from './discord';
-export type { PixelDrawEvent, DrawResultEvent } from './drawing';
+export { MAX_DRAW_BATCH_EVENTS } from './drawing';
+export type { PixelDrawEvent, PixelDrawBatchEvent, DrawResultEvent } from './drawing';

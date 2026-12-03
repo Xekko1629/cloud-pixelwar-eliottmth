@@ -191,6 +191,16 @@ Par rapport aux cibles du plan : > 2 000 px/s en dispersé n'est **pas démontr�
   consigne de l'encadrant du 20/11 (ADR-0014 : un pixel = un événement).
 - **Plusieurs instances par shard** : casse l'écrivain unique (cache faux, conflits).
 
+## Prototype en cours (03/12/2026)
+
+La limite n° 1 est mesurée sur la branche `feature/web-proxy-batching` : le `web-proxy`
+regroupe les pixels d'une requête par shard dans une enveloppe `pixel-draw-batch`
+(100 événements au plus), que le `draw-shard` accepte en plus du message unitaire.
+Aucun changement Terraform ; le contrat `pixel-draw` et l'ADR-0014 restent la
+référence. Protocole et critères : [`docs/web-proxy-batching.md`](../web-proxy-batching.md).
+Si la mesure est concluante, la version prod devra aussi traiter le regroupement
+entre requêtes (fenêtre de ≈ 25 ms) et un identifiant de corrélation de lot.
+
 ## Conséquences
 
 - Le débit web dépend du nombre de shards, sans coût au repos : chaque shard est une
