@@ -6,8 +6,9 @@ import { getTestServer } from '@google-cloud/functions-framework/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DrawProcessingError, drawShardOf, resultEventId, type DrawResult, type ShardBatchEvent, type ShardWriter } from '@pixelwar/shared/drawing';
 import type { DrawResultEvent } from '@pixelwar/shared/events';
-import { discordDrawEvent, webDrawEvent } from '../../../testing/draw-fixtures';
+import { drawNow, discordDrawEvent, webDrawEvent } from '../../../testing/draw-fixtures';
 import { testApplication } from '../../../testing/discord-proxy-fixtures';
+import { webDrawEvents } from '../../web-proxy/src/request';
 import { batchLogger, createDrawShardHandler, lazySubmit, shardFromEnv } from './index';
 
 const subscription = 'projects/demo-pixelwar-test/subscriptions/draw-shard';
@@ -65,6 +66,32 @@ describe('draw-shard handler', () => {
     expect(submit.mock.calls.at(-1)?.[1]).toEqual({ correlation_id: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     expect(recorded.at(-1)).toMatchObject({ type: 'pixel-processed', source: 'web', ignored_pixels: 1 });
     expect(publish).not.toHaveBeenCalled(); // A web pixel has no result event.
+  });
+  it('submits every event of a prototype batch and acknowledges once', async () => {
+    const { events } = webDrawEvents([{ x: 1, y: 2, color: 3 }, { x: 4, y: 5, color: 6 }],
+      { uid: '423456789012345678', name: 'Synthetic user' }, drawNow);
+    const batch = { schema_version: 1 as const, type: 'pixel-draw-batch' as const, events };
+    const body = { subscription, message: { messageId: '123', data: Buffer.from(JSON.stringify(batch)).toString('base64'),
+      attributes: { correlation_id: events[0]!.correlation_id, traceparent } } };
+    submit.mockClear();
+    expect((await send(body)).status).toBe(204);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls.map(([command]) => command.pixels[0])).toEqual([{ x: 1, y: 2, color: 3 }, { x: 4, y: 5, color: 6 }]);
+    expect(submit.mock.calls.map(([, trace]) => trace?.correlation_id)).toEqual(events.map((event) => event.correlation_id));
+  });
+  it('refuses only the invalid pixels of a prototype batch, then acknowledges the valid ones', async () => {
+    const { events } = webDrawEvents([{ x: 1, y: 2, color: 3 }, { x: 4, y: 5, color: 6 }],
+      { uid: '423456789012345678', name: 'Synthetic user' }, drawNow);
+    const batch = { schema_version: 1 as const, type: 'pixel-draw-batch' as const, events };
+    const body = { subscription, message: { messageId: '123', data: Buffer.from(JSON.stringify(batch)).toString('base64'),
+      attributes: { correlation_id: events[0]!.correlation_id, traceparent } } };
+    submit.mockClear();
+    lines.length = 0;
+    submit.mockImplementationOnce(async () => { throw new DrawProcessingError('invalid_command', 'synthetic-secret'); });
+    expect((await send(body)).status).toBe(204);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(lines.map((line) => JSON.parse(line)).filter((line) => line.event_type === 'draw.shard.invalid')).toHaveLength(1);
+    expect(lines.join('')).not.toContain('synthetic-secret');
   });
   it('publishes the result of a Discord pixel after it settled, then acknowledges', async () => {
     const event = discordDrawEvent();

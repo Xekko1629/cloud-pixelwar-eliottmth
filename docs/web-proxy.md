@@ -100,6 +100,11 @@ Les messages sont publiés ensemble grâce au batching du client Pub/Sub (100
 messages ou 10 ms) : c'est un regroupement de transport, chaque message restant un
 événement distinct, acquitté, réessayé et envoyé en DLQ séparément.
 
+> **Prototype (branche `feature/web-proxy-batching`)** : pour la limite n° 1 de
+> l'ADR-0018, le proxy regroupe aussi les pixels d'une même requête dans une enveloppe
+> `pixel-draw-batch` (100 événements au plus, un message par shard). Le contrat
+> `pixel-draw` ci-dessus ne change pas ; voir [`web-proxy-batching.md`](web-proxy-batching.md).
+
 Conséquence assumée : une requête renvoyée par le navigateur, par exemple après
 une coupure réseau qui a perdu le `202`, est un **second trait**. La grille ne
 change pas visuellement (mêmes couleurs), mais le quota est compté deux fois (nouveau

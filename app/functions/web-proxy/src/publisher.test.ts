@@ -6,8 +6,9 @@ vi.mock('@google-cloud/pubsub', () => ({ PubSub: class {
   topic(...args: unknown[]) { mocks.topic(...args); return { publishMessage: mocks.publishMessage }; }
 } }));
 import { drawShardOf } from '@pixelwar/shared/grid';
-import { createDrawPublisher } from './publisher';
-import { publisherFromEnv } from './index';
+import { MAX_DRAW_BATCH_EVENTS } from '@pixelwar/shared/events';
+import { createBatchDrawPublisher, createDrawPublisher } from './publisher';
+import { batchPublisherFromEnv, publisherFromEnv } from './index';
 import { webDrawEvents } from './request';
 
 const [event] = webDrawEvents([{ x: 1, y: 2, color: 3 }], { uid: '423456789012345678', name: 'Synthetic user' }, 0).events;
@@ -40,7 +41,58 @@ describe('pixel-draw-web publisher', () => {
   it('needs the project, the topic and a valid shard count (ADR-0018)', () => {
     const env = { GOOGLE_CLOUD_PROJECT: 'demo-pixelwar-test', PIXEL_DRAW_TOPIC: 'pixel-draw-web', DRAW_SHARDS: '16' };
     expect(publisherFromEnv(env)).toBeTypeOf('function');
-    for (const missing of ['GOOGLE_CLOUD_PROJECT', 'PIXEL_DRAW_TOPIC', 'DRAW_SHARDS']) expect(publisherFromEnv({ ...env, [missing]: undefined })).toBeUndefined();
+    expect(batchPublisherFromEnv(env)).toBeTypeOf('function');
+    for (const missing of ['GOOGLE_CLOUD_PROJECT', 'PIXEL_DRAW_TOPIC', 'DRAW_SHARDS']) {
+      expect(publisherFromEnv({ ...env, [missing]: undefined })).toBeUndefined();
+      expect(batchPublisherFromEnv({ ...env, [missing]: undefined })).toBeUndefined();
+    }
     expect(publisherFromEnv({ ...env, DRAW_SHARDS: '0' })).toBeUndefined();
+    expect(batchPublisherFromEnv({ ...env, DRAW_SHARDS: '0' })).toBeUndefined();
+  });
+
+  it('groups a request by shard and chunks a group to the prototype batch size', async () => {
+    const publishMessage = vi.fn().mockResolvedValue('1');
+    const topic = vi.fn().mockReturnValue({ publishMessage });
+    const pixels = [{ x: 0, y: 0, color: 1 }, { x: 1e9, y: 1e9, color: 2 }, { x: 5000, y: 5000, color: 3 }];
+    const { events } = webDrawEvents(pixels, { uid: '423456789012345678', name: 'Synthetic user' }, 0);
+    const attributes = { correlation_id: events[0]!.correlation_id, traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01` };
+    await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 4, { topic } as unknown as PubSub)(events, attributes);
+    expect(topic).toHaveBeenCalledWith('pixel-draw-web', { batching: { maxMessages: 100, maxMilliseconds: 10 }, gaxOpts: { timeout: 5000, retry: null } });
+    const messages = publishMessage.mock.calls.map(([message]) => ({ ...message, body: JSON.parse(message.data.toString('utf8')) }));
+    expect(messages).toHaveLength(new Set(pixels.map((pixel) => drawShardOf(pixel.x, pixel.y, 4))).size);
+    for (const message of messages) {
+      expect(message.attributes).toMatchObject({ ...attributes, shard: expect.any(String) });
+      expect(message.body).toMatchObject({ schema_version: 1, type: 'pixel-draw-batch' });
+      for (const event of message.body.events) expect(String(drawShardOf(event.payload.pixels[0].x, event.payload.pixels[0].y, 4))).toBe(message.attributes.shard);
+    }
+
+    publishMessage.mockClear();
+    const many = webDrawEvents(Array.from({ length: MAX_DRAW_BATCH_EVENTS + 1 }, () => ({ x: 0, y: 0, color: 1 })),
+      { uid: '423456789012345678', name: 'Synthetic user' }, 0);
+    await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 1, { topic } as unknown as PubSub)(many.events,
+      { correlation_id: many.correlation_id, traceparent: attributes.traceparent });
+    expect(publishMessage).toHaveBeenCalledTimes(2);
+    expect(publishMessage.mock.calls.map(([message]) => JSON.parse(message.data.toString('utf8')).events.length)).toEqual([MAX_DRAW_BATCH_EVENTS, 1]);
+  });
+
+  it('waits for every batch publication before rejecting', async () => {
+    let release!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { release = resolve; });
+    const publishMessage = vi.fn()
+      .mockRejectedValueOnce(new Error('synthetic failure'))
+      .mockReturnValueOnce(pending);
+    const topic = vi.fn().mockReturnValue({ publishMessage });
+    const { events } = webDrawEvents([{ x: 0, y: 0, color: 1 }, { x: 0, y: 1024, color: 1 }, { x: 0, y: 2048, color: 1 }],
+      { uid: '423456789012345678', name: 'Synthetic user' }, 0);
+    const publication = createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 3, { topic } as unknown as PubSub)(
+      events, { correlation_id: events[0]!.correlation_id, traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01` },
+    );
+    let settled = false;
+    void publication.then(() => { settled = true; }, () => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    release('ok');
+    await expect(publication).rejects.toThrow('Publication failed');
+    expect(publishMessage).toHaveBeenCalledTimes(3);
   });
 });

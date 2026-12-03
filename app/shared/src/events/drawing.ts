@@ -15,6 +15,18 @@ export type PixelDrawEvent = DrawEnvelope & (
   | { source: 'web'; payload: { pixels: readonly DrawPixel[] } }
 );
 
+/**
+ * Prototype (web-proxy batching): several independent pixel-draw events in one push message.
+ * They keep their own event_id, correlation_id and occurred_at; only the transport is shared.
+ * The batch is capped so that its base64 body stays under the draw-shard push limit.
+ */
+export const MAX_DRAW_BATCH_EVENTS = 100;
+export interface PixelDrawBatchEvent {
+  schema_version: 1;
+  type: 'pixel-draw-batch';
+  events: readonly PixelDrawEvent[];
+}
+
 /** Proposed ARCH-03 result contract, shared by draw-worker and future consumers. */
 export interface DrawResultEvent {
   schema_version: 1;

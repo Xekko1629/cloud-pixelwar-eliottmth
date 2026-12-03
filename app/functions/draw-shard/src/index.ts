@@ -48,24 +48,49 @@ export function createDrawShardHandler(options: Options): HttpFunction {
       if (options.shard) {
         // A wrong attribute only costs speed (two writers on a zone), never data: the
         // lastUpdateTime preconditions protect the tiles. Warn and draw anyway.
-        const { x, y } = message.command.pixels[0];
-        const expected = String(drawShardOf(x, y, options.shard.count));
-        if (message.shard !== String(options.shard.index) || expected !== message.shard) {
-          log(write, { severity: 'WARNING', event_type: 'draw.shard.misrouted', message_id: message.message_id, correlation_id: message.correlation_id });
+        for (const [index, command] of message.commands.entries()) {
+          const { x, y } = command.pixels[0]!;
+          const expected = String(drawShardOf(x, y, options.shard.count));
+          if (message.shard !== String(options.shard.index) || expected !== message.shard) {
+            log(write, { severity: 'WARNING', event_type: 'draw.shard.misrouted', message_id: message.message_id,
+              correlation_id: message.correlations[index] });
+          }
         }
       }
-      // The batch line lists the correlation ids it wrote: a web stroke is traced to its write.
-      const outcome = await options.submit(message.command, { correlation_id: message.correlation_id });
-      const result = shardResult(message.command, outcome);
-      try { options.record?.(result); } catch { /* Metrics never fail a pixel. */ }
-      if (message.discord) {
-        // The notifier answers the interaction from this event. A failed publication is a 503:
-        // the redelivered pixel is then ignored, and its answer says so (ADR-0018).
-        if (!options.publish) throw new Error('Result publisher unavailable');
-        const event = resultEvent(result, message.command, message.correlation_id, message.discord);
-        await options.publish(event, { correlation_id: message.correlation_id, traceparent: message.traceparent });
-        log(write, { severity: 'INFO', event_type: 'draw.shard.result_published', event_id: event.event_id,
-          correlation_id: message.correlation_id, message_id: message.message_id, result_type: event.type });
+      // A prototype batch can mix valid and out-of-bounds pixels. Refuse only the invalid ones
+      // (Pub/Sub would redeliver them forever); a storage failure still 503s the whole batch,
+      // and the redelivery ignores the pixels already written.
+      const outcomes = await Promise.allSettled(message.commands.map((command, index) =>
+        options.submit!(command, { correlation_id: message.correlations[index]! })));
+      const failures: number[] = [];
+      for (const [index, outcome] of outcomes.entries()) {
+        if (outcome.status === 'rejected') {
+          const error = outcome.reason;
+          if (message.commands.length > 1 && error instanceof DrawProcessingError && error.code === 'invalid_command') {
+            log(write, { severity: 'WARNING', event_type: 'draw.shard.invalid', message_id: message.message_id,
+              correlation_id: message.correlations[index], reason: error.code });
+          } else failures.push(index);
+        }
+      }
+      if (failures.length > 0) {
+        const index = failures[0]!;
+        correlationId = message.correlations[index];
+        throw (outcomes[index] as PromiseRejectedResult).reason;
+      }
+      for (const [index, outcome] of outcomes.entries()) {
+        if (outcome.status !== 'fulfilled') continue;
+        const command = message.commands[index]!;
+        const result = shardResult(command, outcome.value);
+        try { options.record?.(result); } catch { /* Metrics never fail a pixel. */ }
+        if (message.discord) {
+          // The notifier answers the interaction from this event. A failed publication is a 503:
+          // the redelivered pixel is then ignored, and its answer says so (ADR-0018).
+          if (!options.publish) throw new Error('Result publisher unavailable');
+          const event = resultEvent(result, command, message.correlations[index]!, message.discord);
+          await options.publish(event, { correlation_id: message.correlations[index]!, traceparent: message.traceparent });
+          log(write, { severity: 'INFO', event_type: 'draw.shard.result_published', event_id: event.event_id,
+            correlation_id: message.correlations[index]!, message_id: message.message_id, result_type: event.type });
+        }
       }
     } catch (error) {
       const invalid = error instanceof InvalidShardMessage || error instanceof DrawProcessingError && error.code === 'invalid_command';

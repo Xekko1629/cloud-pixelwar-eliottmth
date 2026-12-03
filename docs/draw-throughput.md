@@ -204,3 +204,18 @@ Run files et logs : `~/pixelwar-loadtest/` (`shard-hot-1`, `shards4-dispersed`,
   19 362 messages, plus vieux message 227 s). Lots de 77 ms en médiane.
 - Coût mesuré du test de 14:12 : 272 s d'instance, 436 Mo Pub/Sub, ≈ 14 200 écritures,
   soit ≈ 0,05 $.
+
+## Prototype de regroupement (03/12, dev)
+
+Le 03/12, un trait de 2 402 pixels arrivé sur un `draw-shard-0` froid a produit 373
+refus `remote_server_5xx` côté Pub/Sub, absents de Cloud Run : 627 pixels acquittés,
+puis 40 s sans requête, puis 1 775 pixels écrits en 3 s. C'est la limite n° 1 de
+l'ADR-0018, pas la limite n° 11 : le shard n'a pas traité ces refus, ils ont été
+relivrés plus tard.
+
+Le prototype `feature/web-proxy-batching` regroupe les pixels d'une requête web par
+shard (100 événements au plus par message) et le `draw-shard` accepte l'enveloppe
+`pixel-draw-batch`. Protocole, déploiement dev et critères :
+[`web-proxy-batching.md`](web-proxy-batching.md). À comparer au run `cold-2`
+(160 000 pixels, 3 524 lots, 75 s de drain, 35 refus `remote_server_5xx`) et à la
+mesure au pinceau ci-dessus.
