@@ -138,6 +138,35 @@ même charge, file vidée (`seek`) entre deux paliers, une zone nouvelle par pal
 au-dessus du débit attendu (150 px/s pour 5 instances) montre le plafond ; à
 comparer : débit, `attempts`, `draw.group.split` et `draw.group.fallback`.
 
+## Rafale sur des shards froids (`coldburst`)
+
+Sert à provoquer la limite n° 11 de l'ADR-0018 : Cloud Run démarre parfois une **2e instance**
+d'un shard malgré `max_instances = 1`, quand une rafale arrive sur un shard sans instance
+(observé 1 fois sur 13 en dev le 02/12). La commande frappe tous les shards en même temps.
+
+- Une région par shard, trouvée avec `drawShardOf` sur la ligne de `--x`, `--y`, puis
+  `--pixels` pixels par shard (lignes de 20 px), publiés **sans étalement** sur
+  `pixel-draw-web` par des comptes synthétiques. Dev seulement, comme `publish`.
+- Sans `--out`, elle affiche seulement le plan (régions, volume) : rien n'est publié ni lu.
+- Avec `--out`, elle lit d'abord les logs (`gcloud`, lecture seule) et **refuse de publier**
+  si un shard a écrit un lot dans les 15 dernières minutes.
+- Choisir une zone vide : `config/global.size` est `null` en dev (grille infinie) ; le
+  02/12, les bornes dessinées allaient de y = -6 858 à 51 399, d'où `--y -20480`.
+
+```sh
+# Accord de l'équipe, puis 15 minutes sans dessin en dev.
+npm run loadtest -- coldburst --project cloud-pixelwar-dev --shards 8 --pixels 15000 --x 0 --y -20480
+npm run loadtest -- coldburst --project cloud-pixelwar-dev --shards 8 --pixels 15000 --x 0 --y -20480 --out ~/pixelwar-loadtest/cold-1.json
+# Files vides, puis la commande gcloud affichée, puis :
+npm run loadtest -- shard-report --run ~/pixelwar-loadtest/cold-1.json --logs ~/pixelwar-loadtest/logs-cold-1.json
+```
+
+Le rapport a une entrée `shards` par `draw-shard-<i>` : `instances`, `overlap_seconds`
+(temps où deux instances ont écrit), `conflicts`, `failed_requests` et `failure_reasons`,
+`longest_pause_seconds`, `pauses_over_3s`. Attendu depuis le 02/12 (8 tentatives sur
+conflit) : un shard à 2 instances montre des `conflicts`, mais 0 `failed_requests` et aucune
+pause de plus de 3 s due aux conflits. Sans doublon, recommencer 15 minutes plus tard.
+
 ## Résultats
 
 **27/11, 12:14–12:18 UTC, dev, `89eb0cc`, 2 instances, tracés au pinceau web** (pas

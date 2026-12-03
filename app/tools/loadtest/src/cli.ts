@@ -1,16 +1,18 @@
-import { open, readFile } from 'node:fs/promises';
+import { open, readFile, rm } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { sendStrokes, validateSettings, type RunRecord } from './send';
 import {
   LOAD_TOPIC, accountStrokes, createLoadPublisher, publishAccounts, validatePublishSettings, type PublishSettings,
 } from './publish';
 import { shardLogFilter, summarizeShard } from './shard-report';
+import { COLD_IDLE_MINUTES, coldBurst, gcloudActiveShards, shardRegions, validateColdBurstSettings, type ColdBurstSettings } from './coldburst';
 
 const USAGE = [
   'Usage:',
   '  loadtest send --strokes N --pixels P --x X --y Y --out RUN.json',
   '  loadtest plan --project ID --accounts A --pixels P --rate R --x X --y Y --spread S --shards N',
   '  loadtest publish --project ID --accounts A --pixels P --rate R --x X --y Y --spread S --shards N --out RUN.json',
+  '  loadtest coldburst --project ID --shards N --pixels P --x X --y Y [--out RUN.json]',
   '  loadtest shard-report --run RUN.json --logs LOGS.json',
   '  N: draw_shard_count of the environment (pixel-draw-web, ADR-0018)',
 ].join('\n');
@@ -40,8 +42,38 @@ const publishSettings = (values: Record<string, string>): PublishSettings => {
 export async function run(
   args: string[], env: NodeJS.ProcessEnv, print: (message: string) => void = console.log,
   send: typeof sendStrokes = sendStrokes, publish: typeof publishAccounts = publishAccounts,
+  burst: typeof coldBurst = coldBurst,
 ): Promise<void> {
   const [command, ...rest] = args;
+  if (command === 'coldburst') {
+    // Without --out: only the plan. With --out: checks that the shards are cold, then bursts.
+    const values = options(rest, ['project', 'shards', 'pixels', 'x', 'y'], ['out']);
+    const settings: ColdBurstSettings = {
+      project: values.project, shards: integer(values.shards), pixels: integer(values.pixels), x: integer(values.x), y: integer(values.y),
+    };
+    validateColdBurstSettings(settings);
+    const regions = shardRegions(settings);
+    print(`${settings.shards} shards, ${settings.pixels} pixels each (${settings.shards * settings.pixels} in all), published without pacing.`);
+    print(`Regions (top-left pixel, by shard): ${regions.map((r, i) => `${i}:${r.x},${r.y}`).join(' ')}`);
+    if (values.out === undefined) {
+      print(`Plan only. Add --out RUN.json to run it, after ${COLD_IDLE_MINUTES} minutes without drawing.`);
+      return;
+    }
+    const file = await open(values.out, 'wx').catch(() => { throw new Error('--out must be a new file.'); });
+    let record: RunRecord;
+    try {
+      record = await burst(settings, { publish: createLoadPublisher(settings.project, settings.shards), active: gcloudActiveShards });
+      await file.writeFile(`${JSON.stringify(record, null, 2)}\n`);
+    } catch (error) {
+      // Refused before publishing (shards not cold): no empty run file left behind.
+      await file.close(); await rm(values.out, { force: true });
+      throw error;
+    } finally { await file.close().catch(() => {}); }
+    print(`${record.results.filter((s) => s.status === 202).length}/${record.strokes} shards fully published, ${record.results.reduce((n, s) => n + s.event_ids.length, 0)} pixels published.`);
+    print('Wait until the subscription backlogs are empty, then export the draw-shard logs and run shard-report (see "shards"):');
+    print(`gcloud logging read '${shardLogFilter(record)}' --project=${settings.project} --limit=200000 --format=json > LOGS.json`);
+    return;
+  }
   if (command === 'plan') {
     // Publishes nothing: what `publish` would send, to check zones and duration first.
     const settings = publishSettings(options(rest, PUBLISH_OPTIONS));

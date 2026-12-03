@@ -103,6 +103,33 @@ describe('loadtest cli', () => {
     await writeFile(runFile, '{}');
     await expect(run(['shard-report', '--run', runFile, '--logs', logs], {}, () => {})).rejects.toThrow('Not a loadtest run file.');
   });
+  const burstArgs = ['--project', 'cloud-pixelwar-dev', '--shards', '8', '--pixels', '100', '--x', '0', '--y', '0'];
+  it('plans a cold burst without publishing or reading the logs', async () => {
+    const lines: string[] = []; const burst = vi.fn();
+    await run(['coldburst', ...burstArgs], {}, (line) => lines.push(line), undefined, undefined, burst);
+    expect(burst).not.toHaveBeenCalled();
+    expect(lines[0]).toBe('8 shards, 100 pixels each (800 in all), published without pacing.');
+    expect(lines[1]).toMatch(/^Regions \(top-left pixel, by shard\): 0:\d+,0 1:\d+,0 .* 7:\d+,0$/);
+    expect(lines[2]).toContain('Plan only');
+  });
+  it('runs a cold burst into a new run file, and leaves no file when the shards are warm', async () => {
+    const out = join(dir, 'burst.json'); const lines: string[] = [];
+    const burst = vi.fn(async () => record);
+    await run(['coldburst', ...burstArgs, '--out', out], {}, (line) => lines.push(line), undefined, undefined, burst);
+    expect(burst).toHaveBeenCalledWith(expect.objectContaining({ shards: 8, pixels: 100 }), expect.anything());
+    expect(JSON.parse(await readFile(out, 'utf8'))).toEqual(record);
+    expect(lines.join('\n')).toContain('(batch|failed)');
+    const warm = join(dir, 'warm.json');
+    const refused = vi.fn(async () => { throw new Error('--shards: not cold, draw-shard-1 wrote in the last 15 minutes; try again later.'); });
+    await expect(run(['coldburst', ...burstArgs, '--out', warm], {}, () => {}, undefined, undefined, refused)).rejects.toThrow('not cold');
+    await expect(readFile(warm, 'utf8')).rejects.toThrow();
+  });
+  it('never bursts another project', async () => {
+    const errors: string[] = [];
+    const args = ['coldburst', ...burstArgs.map((v) => (v === 'cloud-pixelwar-dev' ? 'cloud-pixelwar-prod' : v)), '--out', join(dir, 'y.json')];
+    expect(await main(args, {}, () => {}, (line) => errors.push(line))).toBe(1);
+    expect(errors).toEqual(['--project must be cloud-pixelwar-dev.']);
+  });
   it('never publishes to another project', async () => {
     const publish = vi.fn(); const errors: string[] = [];
     const args = ['publish', ...load.map((v) => (v === 'cloud-pixelwar-dev' ? 'cloud-pixelwar-prd' : v)), '--out', join(dir, 'x.json')];

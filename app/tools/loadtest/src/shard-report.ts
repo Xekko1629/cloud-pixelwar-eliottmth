@@ -30,6 +30,73 @@ export interface ShardReport {
   age_seconds: { worst_batch_p95: number; max: number } | null;
   conflicts: number;
   max_open_requests: number;
+  /** Per draw-shard-<i>: its instances, and how they coped (ADR-0018, limit 11). */
+  shards: ShardServiceReport[];
+}
+
+export interface ShardServiceReport {
+  service: string;
+  /** Distinct Cloud Run instances that wrote batches (labels.instanceId). */
+  instances: number;
+  /** Seconds during which two instances or more wrote batches: the duplicate of limit 11. */
+  overlap_seconds: number;
+  applied: number;
+  conflicts: number;
+  /** draw.shard.failed lines (503, redelivered by Pub/Sub), by reason. */
+  failed_requests: number;
+  failure_reasons: Record<string, number>;
+  /** Longest time without a batch between the first and the last one. */
+  longest_pause_seconds: number;
+  pauses_over_3s: number;
+}
+
+/** Seconds covered by two spans or more (spans in ms). */
+export function overlapSeconds(spans: [number, number][]): number {
+  const points = spans.flatMap(([from, to]) => [[from, 1], [to, -1]] as [number, number][]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let active = 0; let since = 0; let total = 0;
+  for (const [at, change] of points) {
+    if (active >= 2) total += at - since;
+    active += change; since = at;
+  }
+  return round(total / 1000);
+}
+
+function serviceReports(entries: unknown[], started: number): ShardServiceReport[] {
+  const services = new Map<string, { batches: { at: number; instance: string; applied: number; conflicts: number }[]; failed: string[] }>();
+  for (const entry of entries) {
+    const e = (entry ?? {}) as { timestamp?: string; jsonPayload?: Record<string, unknown>; labels?: Record<string, unknown>; resource?: { labels?: Record<string, unknown> } };
+    const at = Date.parse(e.timestamp ?? '');
+    const service = e.resource?.labels?.service_name;
+    const type = e.jsonPayload?.event_type;
+    if (typeof service !== 'string' || Number.isNaN(at) || at < started) continue;
+    const current = services.get(service) ?? { batches: [], failed: [] };
+    services.set(service, current);
+    if (type === 'draw.shard.batch') {
+      current.batches.push({
+        at, instance: typeof e.labels?.instanceId === 'string' ? e.labels.instanceId : '?',
+        applied: count(e.jsonPayload!.applied), conflicts: count(e.jsonPayload!.conflicts),
+      });
+    } else if (type === 'draw.shard.failed') {
+      current.failed.push(typeof e.jsonPayload!.reason === 'string' ? e.jsonPayload!.reason : 'unknown');
+    }
+  }
+  return [...services].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).map(([service, { batches, failed }]) => {
+    batches.sort((a, b) => a.at - b.at);
+    const spans = new Map<string, [number, number]>();
+    for (const b of batches) {
+      const span = spans.get(b.instance);
+      spans.set(b.instance, span ? [span[0], b.at] : [b.at, b.at]);
+    }
+    const pauses = batches.slice(1).map((b, i) => (b.at - batches[i].at) / 1000);
+    const reasons: Record<string, number> = {};
+    for (const reason of failed) reasons[reason] = (reasons[reason] ?? 0) + 1;
+    return {
+      service, instances: spans.size, overlap_seconds: overlapSeconds([...spans.values()]),
+      applied: batches.reduce((n, b) => n + b.applied, 0), conflicts: batches.reduce((n, b) => n + b.conflicts, 0),
+      failed_requests: failed.length, failure_reasons: reasons,
+      longest_pause_seconds: round(pauses.reduce((m, p) => Math.max(m, p), 0)), pauses_over_3s: pauses.filter((p) => p > 3).length,
+    };
+  });
 }
 
 const round = (value: number, digits = 2) => Math.round(value * 10 ** digits) / 10 ** digits;
@@ -77,13 +144,14 @@ export function summarizeShard(run: RunRecord, entries: unknown[]): ShardReport 
       : null,
     conflicts: sum('conflicts'),
     max_open_requests: batches.reduce((n, b) => Math.max(n, b.open_requests), 0),
+    shards: serviceReports(entries, started),
   };
 }
 
-/** Logging filter for the run: the batches of every draw-shard-<i> since its start. */
+/** Logging filter for the run: the batches and failures of every draw-shard-<i> since its start. */
 export function shardLogFilter(run: RunRecord): string {
   return [
     'resource.type="cloud_run_revision"', 'resource.labels.service_name=~"^draw-shard-"',
-    'jsonPayload.event_type="draw.shard.batch"', `timestamp>="${run.started_at}"`,
+    'jsonPayload.event_type=~"^draw.shard.(batch|failed)$"', `timestamp>="${run.started_at}"`,
   ].join(' AND ');
 }
