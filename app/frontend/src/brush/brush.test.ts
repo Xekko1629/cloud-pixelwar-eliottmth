@@ -7,8 +7,8 @@ import type { CanvasConfig } from '../realtime/feed';
 import { strokeText } from '../inspect/PixelPanel';
 import { Brush, type BrushContext } from './brush';
 
-const flush = async () => {
-  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+const flush = async (times = 5) => {
+  for (let i = 0; i < times; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
 function setup(options: { config?: Partial<CanvasConfig>; remaining?: number | null; answer?: () => Response } = {}) {
@@ -107,8 +107,24 @@ describe('Brush', () => {
     expect(strokeText(brush.getState().stroke)).toBe('Trait envoyé : 14 pixels, une partie refusée : quota de pixels dépassé.');
   });
 
+  it('keeps sending the previous stroke when a new one starts, older pixels first', async () => {
+    const { brush, bodies } = setup();
+    brush.setSize(100);
+    // 10 000 pixels each: 4 requests in flight, the rest of the first stroke still waits.
+    brush.begin({ x: 0, y: 0 });
+    brush.end();
+    brush.begin({ x: 1000, y: 0 });
+    brush.end();
+    await flush(100);
+    expect(bodies).toHaveLength(40);
+    expect(new Set(bodies.flatMap((b) => b.pixels.map((p) => `${p.x},${p.y}`))).size).toBe(20_000);
+    expect(bodies.slice(0, 20).every((b) => b.pixels.every((p) => p.x < 500))).toBe(true);
+    expect(brush.getState().stroke).toEqual({ status: 'done', sent: 10_000, limited: false });
+  });
+
   it('stops sending after a failed request, without sending it again', async () => {
-    const { brush, bodies } = setup({ answer: () => jsonResponse(503, { error: 'publish_unavailable' }) });
+    const { brush, bodies, context } = setup({ answer: () => jsonResponse(503, { error: 'publish_unavailable' }) });
+    context.forget = vi.fn();
     brush.setSize(40);
     // 1 600 pixels: three full batches leave together, then all fail.
     brush.begin({ x: 0, y: 0 });
@@ -119,6 +135,8 @@ describe('Brush', () => {
     await flush();
     expect(bodies).toHaveLength(3);
     expect(brush.getState().stroke).toMatchObject({ status: 'error', sent: 0, code: 'publish_unavailable' });
+    // 3 200 pixels covered: the 1 700 never sent leave the preview; the 1 500 sent may be drawn.
+    expect(vi.mocked(context.forget).mock.calls.map(([pixels]) => pixels.length)).toEqual([1700]);
   });
 
   it('does not start while paused or without quota, and stops at the known quota', async () => {
