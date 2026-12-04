@@ -1,7 +1,8 @@
 # Resource-scoped IAM management for the CI deployer. Persistent resources live in
 # this stack; the disposable stacks only add bindings on them (secretAccessor for a
 # runtime, Workload Identity for External Secrets). These roles are bound on each
-# resource, never at project level.
+# resource. The service account one is also bound on the project, under a condition
+# that leaves out the CI identities (ci-identities.tf).
 locals {
   deployer_iam_policy_roles = {
     secret = {
@@ -22,7 +23,7 @@ resource "google_project_iam_custom_role" "deployer_iam_policy" {
 
   role_id     = each.value.role_id
   title       = each.value.title
-  description = "IAM policy of one resource only; bound per resource, never on the project."
+  description = "IAM policy of resources only; bound per resource, or on the project under a condition."
   permissions = each.value.permissions
 
   depends_on = [google_project_service.apis]
@@ -74,5 +75,30 @@ resource "google_project_iam_custom_role" "deployer_managed_service_bind" {
 resource "google_project_iam_member" "deployer_managed_service_bind" {
   project = var.project_id
   role    = google_project_iam_custom_role.deployer_managed_service_bind.name
+  member  = google_service_account.deployer.member
+}
+
+# A log-based alert policy (infra/foundation alerting.tf, infra/serverless alerts.tf) makes
+# Logging create a notification rule, which requires logging.notificationRules.create.
+# Among predefined roles only logging.configWriter and logging.admin hold it, and both also
+# create sinks, which export logs to any project: these five permissions only.
+resource "google_project_iam_custom_role" "deployer_log_alert_rules" {
+  role_id     = "deployerLogAlertRules"
+  title       = "Deployer log alert rules"
+  description = "Notification rules of log-based alert policies, and nothing else of Logging."
+  permissions = [
+    "logging.notificationRules.create",
+    "logging.notificationRules.delete",
+    "logging.notificationRules.get",
+    "logging.notificationRules.list",
+    "logging.notificationRules.update",
+  ]
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_project_iam_member" "deployer_log_alert_rules" {
+  project = var.project_id
+  role    = google_project_iam_custom_role.deployer_log_alert_rules.name
   member  = google_service_account.deployer.member
 }

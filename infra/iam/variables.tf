@@ -30,10 +30,12 @@ variable "deployer_roles" {
   type        = set(string)
   default = [
     # infra/bootstrap: sources bucket, image registry, build identity
-    "roles/storage.admin",           # state objects, function sources bucket and objects
-    "roles/artifactregistry.admin",  # pixelwar repository (function images, frontend image)
-    "roles/iam.serviceAccountAdmin", # runtime, invoker, build and gateway identities
-    "roles/iam.serviceAccountUser",  # actAs those identities when attaching them to a function or gateway
+    "roles/storage.admin",          # state objects, function sources bucket and objects
+    "roles/artifactregistry.admin", # pixelwar repository (function images, frontend image)
+    # Runtime, invoker, build and gateway identities: the deployerServiceAccountAdmin custom
+    # role and a conditional policy grant (ci-identities.tf), not roles/iam.serviceAccountAdmin,
+    # which would also let the deployer change the policy of its own account.
+    "roles/iam.serviceAccountUser", # actAs those identities when attaching them to a function or gateway
     # infra/serverless: functions, frontend service, broker, data, scheduled jobs
     "roles/cloudfunctions.admin",
     "roles/run.admin",
@@ -49,9 +51,10 @@ variable "deployer_roles" {
     # servicemanagement.services.bind (enabling the gateway managed service) is granted by
     # the deployerManagedServiceBind custom role (deployer-iam.tf): no predefined role
     # grantable on a project holds it without the rest of servicemanagement.admin.
-    # Alert policies, dashboards and log-based metrics (OBS tickets)
+    # Alert policies and notification channels (OBS tickets). The notification rules that
+    # Logging creates for log-based alerts come from the deployerLogAlertRules custom role
+    # (deployer-iam.tf), not roles/logging.configWriter, which also exports logs (sinks).
     "roles/monitoring.editor",
-    "roles/logging.configWriter",
     # infra/foundation: VPC and subnet (present in both environments)
     "roles/compute.networkAdmin",
   ]

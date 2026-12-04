@@ -52,7 +52,8 @@ un déploiement. Pour réinitialiser, supprimer le document puis redéployer.
 À vérifier par Benjamin, sans afficher de valeur secrète :
 
 1. **IAM dev à jour** (`infra/iam`, appliqué à la main) : le deployer doit avoir
-   `roles/iam.serviceAccountAdmin`, `roles/pubsub.admin`, `roles/datastore.owner`
+   `deployerServiceAccountAdmin`, `deployerServiceAccountIamPolicy` (conditionnel,
+   hors comptes CI), `roles/pubsub.admin`, `roles/datastore.owner`
    et le `projectIamAdmin` conditionnel qui autorise `roles/datastore.user` (#136).
    Sans cela, l'apply échoue sur les attributions tokenCreator ou Firestore.
 2. **Secret `admin-allowlist`, version 1** : le `command-worker` refuse de démarrer

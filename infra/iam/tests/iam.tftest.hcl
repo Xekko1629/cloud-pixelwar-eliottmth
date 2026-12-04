@@ -153,6 +153,60 @@ run "deployer_managed_service_bind_only" {
   }
 }
 
+run "ci_identities_out_of_deployer_reach" {
+  command = plan
+
+  override_resource {
+    target          = google_tags_tag_key.ci_identity
+    override_during = plan
+    values          = { id = "tagKeys/111" }
+  }
+
+  override_resource {
+    target          = google_tags_tag_value.ci_identity_protected
+    override_during = plan
+    values          = { id = "tagValues/222" }
+  }
+
+  assert {
+    condition = (
+      !contains([for binding in google_project_iam_member.deployer : binding.role], "roles/iam.serviceAccountAdmin") &&
+      !contains(google_project_iam_custom_role.deployer_service_account_admin.permissions, "iam.serviceAccounts.setIamPolicy") &&
+      alltrue([for permission in google_project_iam_custom_role.deployer_service_account_admin.permissions : startswith(permission, "iam.serviceAccounts.") && !strcontains(permission, "TagBinding")])
+    )
+    error_message = "The deployer manages service accounts, not their policies, tags or API key bindings."
+  }
+
+  assert {
+    condition = (
+      google_project_iam_member.deployer_service_account_iam_policy.condition[0].expression == "!resource.matchTagId('tagKeys/111', 'tagValues/222')" &&
+      toset(keys(google_tags_tag_binding.ci_identity)) == toset(["deployer", "planner"]) &&
+      alltrue([for binding in google_tags_tag_binding.ci_identity : binding.tag_value == "tagValues/222"])
+    )
+    error_message = "The deployer gets service account policies everywhere except on the two tagged CI identities."
+  }
+}
+
+run "deployer_log_alert_rules_only" {
+  command = plan
+
+  assert {
+    condition = (
+      length(google_project_iam_custom_role.deployer_log_alert_rules.permissions) == 5 &&
+      alltrue([for permission in google_project_iam_custom_role.deployer_log_alert_rules.permissions : startswith(permission, "logging.notificationRules.")])
+    )
+    error_message = "Log-based alert policies need the notification rules of Logging, nothing else of it."
+  }
+
+  assert {
+    condition = length(setintersection(
+      toset([for binding in google_project_iam_member.deployer : binding.role]),
+      toset(["roles/logging.configWriter", "roles/logging.admin"])
+    )) == 0
+    error_message = "logging.configWriter and logging.admin also create sinks, which export logs to any project."
+  }
+}
+
 run "deployer_least_privilege" {
   command = plan
 
