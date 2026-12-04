@@ -61,7 +61,10 @@ navigateur n'écrit jamais dans Firestore : ses écritures et ses lectures
 ponctuelles passent par la gateway. Son temps réel vient de listeners Firestore,
 avec la seule librairie cliente `firebase/firestore`, limités par les règles à la
 lecture des deltas et de `config/global` (ADR-0015). Le dessin publie un
-événement par pixel (ADR-0014). Les runbooks d'un composant déployable
+événement par pixel (ADR-0014) ; le `web-proxy` peut regrouper jusqu'à 100 de
+ces événements, dans la limite de 64 Kio de base64, dans un message
+`pixel-draw-batch` que le `draw-shard` traite événement par événement. Les
+runbooks d'un composant déployable
 doivent correspondre à ses modules et handlers, pas seulement à un ADR.
 
 ## Entrée HTTP et événements

@@ -706,7 +706,7 @@
     {
       "from": "web_proxy",
       "to": "t_pixel_draw_web",
-      "label": "publish × N + attribut shard",
+      "label": "publish par lots + attribut shard",
       "kind": "event",
       "status": "deployed"
     },

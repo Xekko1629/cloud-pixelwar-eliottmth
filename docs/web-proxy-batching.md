@@ -29,10 +29,15 @@
 
 4. `draw-shard` accepte les deux formats. Il soumet chaque événement au writer avec
    son propre `correlation_id` ; la ligne `draw.shard.batch` reste la même.
-5. Un lot peut mélanger des pixels valides et invalides (hors grille, par exemple) :
-   seuls les invalides sont refusés et journalisés (`draw.shard.invalid`), les valides
-   sont écrits et le message est acquitté. Une panne Firestore, elle, répond toujours
-   `503` et Pub/Sub relivre tout le lot (les pixels déjà écrits sont ignorés).
+5. Un lot peut contenir un événement que `prepareDraw` refuse (`invalid_command`,
+   par exemple une couleur hors palette) : le shard journalise `draw.shard.invalid`
+   pour cet événement, écrit les autres et acquitte le message. Un pixel hors grille
+   n'est pas un message invalide : le writer le compte dans `rejected_reasons`
+   (`out_of_bounds`) et l'acquitte aussi. En revanche, une enveloppe ou un événement
+   structurellement invalide (JSON, `pixels` différent de 1, attributs) fait répondre
+   `400` à tout le message ; Pub/Sub le relivre puis le met en DLQ. Une panne
+   Firestore répond toujours `503` et Pub/Sub relivre tout le lot (les pixels déjà
+   écrits sont ignorés).
 
 Discord (`command-worker`) et `loadtest publish`/`coldburst` continuent d'envoyer un
 pixel par message : le parseur du shard garde ce chemin.
