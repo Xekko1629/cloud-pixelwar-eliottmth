@@ -411,6 +411,11 @@ explicitement sur le cluster, les collecte toutes les 30 s par un `PodMonitoring
 `gha_running_jobs`, `gha_idle_runners`, `gha_busy_runners`, `gha_desired_runners` et
 `gha_max_runners` sont gardées : les compteurs et histogrammes ont une série par job.
 
+Le contrôleur expose sur le même port `gha_controller_running_ephemeral_runners` : les pods
+runner démarrés de chaque scale set, d'après leur état. Un second `PodMonitoring` ne garde
+que cette jauge. Compter les conteneurs `runner` dans les métriques GKE surestime : un job
+court remplace son pod en moins d'un échantillon, et l'ancien reste compté.
+
 ## Grafana (OBS-06)
 
 Un seul Grafana, en prd sur Cloud Run derrière IAP, avec un seul dashboard de huit panneaux :
