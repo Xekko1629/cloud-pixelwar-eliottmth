@@ -616,7 +616,7 @@
       "id": 7,
       "type": "timeseries",
       "title": "Instances draw-shards et nœuds runners",
-      "description": "Ce qui grandit pendant la démonstration : instances Cloud Run de l'application, nœuds GKE de la CI.",
+      "description": "Ce qui grandit pendant la démonstration : instances Cloud Run de l'application, nœuds GKE de la CI (pool runners, 6 au plus). Un nœud est compté s'il a remonté une mesure dans les 2 dernières minutes : sans cette fenêtre, un nœud supprimé reste compté 5 minutes.",
       "datasource": {
         "type": "stackdriver",
         "uid": "cloud-monitoring"
@@ -653,7 +653,7 @@
           },
           "queryType": "promQL",
           "promQLQuery": {
-            "expr": "count(kubernetes_io:node_cpu_allocatable_cores{monitored_resource=\"k8s_node\", cluster_name=\"pixelwar-prd\", node_name=~\"gke-pixelwar-prd-runners-.*\"})",
+            "expr": "count(last_over_time(kubernetes_io:node_cpu_allocatable_cores{monitored_resource=\"k8s_node\", cluster_name=\"pixelwar-prd\", node_name=~\"gke-pixelwar-prd-runners-.*\"}[2m]))",
             "projectName": "cloud-pixelwar-prod",
             "step": "60s"
           },
