@@ -43,6 +43,18 @@ it('handles invalid or unsampled trace contexts and defaults to stdout', () => {
     const valid = trace.setSpanContext(ROOT_CONTEXT, { traceId: '1'.repeat(32), spanId: '1'.repeat(16), traceFlags: 0 });
     createLogger({ serviceName: 'worker', projectId: 'test', activeContext: () => valid })('INFO', 'Not sampled');
     expect(JSON.parse(stdout.mock.calls[1][0] as string)['logging.googleapis.com/trace_sampled']).toBe(false);
+    // Explicit correlation_id and trace fields work when no activeContext is bound, without overriding an active one.
+    createLogger({ serviceName: 'proxy', projectId: 'test' })('INFO', 'Explicit fields', {
+      event_type: 'web.proxy.published', correlation_id: 'corr-explicit',
+      'logging.googleapis.com/trace': 'projects/test/traces/22222222222222222222222222222222',
+      'logging.googleapis.com/spanId': '2222222222222222', 'logging.googleapis.com/trace_sampled': true,
+    });
+    expect(JSON.parse(stdout.mock.calls[2][0] as string)).toMatchObject({
+      correlation_id: 'corr-explicit',
+      'logging.googleapis.com/trace': 'projects/test/traces/22222222222222222222222222222222',
+      'logging.googleapis.com/spanId': '2222222222222222',
+      'logging.googleapis.com/trace_sampled': true,
+    });
   } finally {
     stdout.mockRestore();
   }

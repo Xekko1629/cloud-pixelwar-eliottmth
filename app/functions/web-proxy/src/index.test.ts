@@ -106,7 +106,11 @@ describe('web-proxy', () => {
       event_ids: events.map((event: { event_id: string }) => event.event_id),
     });
     expect(log.mock.calls).toContainEqual(['INFO', 'Web stroke published.', {
-      event_type: 'web.proxy.published', pixels_requested: 2, pixels_granted: 2, pixels_refused: 0,
+      event_type: 'web.proxy.published', correlation_id: `${ID.slice(0, -2)}00`,
+      'logging.googleapis.com/trace': expect.stringMatching(/^projects\/.*\/traces\/[a-f0-9]{32}$/),
+      'logging.googleapis.com/spanId': expect.stringMatching(/^[a-f0-9]{16}$/),
+      'logging.googleapis.com/trace_sampled': true,
+      pixels_requested: 2, pixels_granted: 2, pixels_refused: 0,
       messages: 1, shards: 1, message_ids: ['batch-id'],
     }]);
   });
@@ -149,7 +153,9 @@ describe('web-proxy', () => {
     expect(res.status).toHaveBeenCalledWith(503);
     expect(res.json).toHaveBeenCalledWith({ error: 'publish_unavailable' });
     expect(JSON.stringify(log.mock.calls)).not.toContain('synthetic failure');
-    expect(log).toHaveBeenCalledWith('ERROR', expect.any(String), { event_type: 'web.proxy.publish_failed' });
+    expect(log).toHaveBeenCalledWith('ERROR', expect.any(String), {
+      event_type: 'web.proxy.publish_failed', correlation_id: `${ID.slice(0, -2)}00`,
+    });
   });
 
   it.each([
@@ -235,9 +241,42 @@ describe('web-proxy', () => {
       const { invoke, log } = setup({ reserve: vi.fn().mockResolvedValue(grant(2, 3, 'insufficient_quota')) });
       await invoke(request({ body: stroke }));
       expect(log.mock.calls).toContainEqual(['WARNING', 'Web stroke partially refused.', {
-        event_type: 'web.proxy.partially_refused', reason: 'insufficient_quota',
-        pixels_requested: 3, pixels_granted: 2, pixels_refused: 1,
+        event_type: 'web.proxy.partially_refused', correlation_id: `${ID.slice(0, -2)}00`,
+        'logging.googleapis.com/trace': expect.stringMatching(/^projects\/.*\/traces\/[a-f0-9]{32}$/),
+        'logging.googleapis.com/spanId': expect.stringMatching(/^[a-f0-9]{16}$/),
+        'logging.googleapis.com/trace_sampled': true,
+        reason: 'insufficient_quota', pixels_requested: 3, pixels_granted: 2, pixels_refused: 1,
       }]);
+    });
+
+    it('writes correlation_id and trace link to stdout with the default production logger', async () => {
+      vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'cloud-pixelwar-dev');
+      const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+      try {
+        const handler = createWebProxyHandler({
+          frontendOrigin: ORIGIN,
+          publishBatch: vi.fn().mockResolvedValue({ messageIds: ['m-1'], messages: 1, shards: 1 }),
+          reserve: vi.fn().mockResolvedValue(grant(2, 3, 'insufficient_quota')),
+          now: () => NOW, newId: sequence(),
+        });
+        const res = response();
+        await handler(request({ body: stroke }) as unknown as Parameters<HttpFunction>[0], res as unknown as Parameters<HttpFunction>[1]);
+        expect(res.status).toHaveBeenCalledWith(202);
+        const records = stdout.mock.calls.map(([line]) => JSON.parse(String(line)));
+        for (const eventType of ['web.proxy.partially_refused', 'web.proxy.published']) {
+          const entry = records.find((record) => record.event_type === eventType);
+          expect(entry).toMatchObject({
+            function: 'web-proxy',
+            correlation_id: `${ID.slice(0, -2)}00`,
+            'logging.googleapis.com/trace': expect.stringMatching(/^projects\/cloud-pixelwar-dev\/traces\/[a-f0-9]{32}$/),
+            'logging.googleapis.com/spanId': expect.stringMatching(/^[a-f0-9]{16}$/),
+            'logging.googleapis.com/trace_sampled': true,
+          });
+        }
+      } finally {
+        stdout.mockRestore();
+        vi.unstubAllEnvs();
+      }
     });
 
     it.each([['insufficient_quota', '40'], ['paused', undefined], ['drawing_disabled', undefined]] as const)(
@@ -249,7 +288,7 @@ describe('web-proxy', () => {
         expect(headers(res)['Retry-After']).toBe(retryAfter);
         expect(log.mock.calls.some(([, , fields]) => fields.event_type === `web.proxy.refused.${reason}`)).toBe(true);
         expect(log.mock.calls).toContainEqual(['WARNING', 'Web draw request refused.', {
-          event_type: `web.proxy.refused.${reason}`, reason,
+          event_type: `web.proxy.refused.${reason}`, correlation_id: `${ID.slice(0, -2)}00`, reason,
           pixels_requested: 3, pixels_granted: 0, pixels_refused: 3,
         }]);
       });
