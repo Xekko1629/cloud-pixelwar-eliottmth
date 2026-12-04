@@ -3,7 +3,9 @@
 Inventaire des identités du projet (SEC-01) : qui a quel rôle, sur quelle
 ressource, et pourquoi. Il décrit le contrat du code Terraform de cette version.
 La vérification de l'état réel passe par les plans, les tests `infra/iam` et le
-contrôle [« rien de public »](ci.md#contrôle--rien-de-public--sec-01).
+contrôle [« rien de public »](ci.md#contrôle--rien-de-public--sec-01). Le
+dernier audit du moindre privilège, comparé à l'état réel des deux projets, est
+dans [audit-iam.md](audit-iam.md).
 
 Règles générales :
 
