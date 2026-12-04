@@ -18,8 +18,8 @@ export function overviewLoader(api: ApiClient, image: () => HTMLImageElement = (
     return new Promise((resolve) => {
       const element = image();
       element.decoding = 'async';
-      element.onload = () => resolve(element);
-      element.onerror = () => resolve(null);
+      element.onload = () => resolve({ image: element, source: url });
+      element.onerror = () => resolve({ image: null, source: url });
       element.src = url;
     });
   };

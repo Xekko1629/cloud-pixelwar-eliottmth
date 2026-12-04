@@ -3,6 +3,9 @@ import { IMAGE_LAG_MS, OverviewImages, RecentPixels, cellArea, isFarView, overvi
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const picture = (id: string) => ({ id }) as unknown as CanvasImageSource;
+// An answer of the loader: the image (null when the area is empty) and its signed URL.
+const found = (id: string | null, source = `url-${id}`) => ({ image: id === null ? null : picture(id), source });
+type Found = ReturnType<typeof found>;
 
 describe('far view geometry', () => {
   it('picks the coarsest level whose image pixel still covers one CSS pixel', () => {
@@ -34,9 +37,9 @@ describe('far view geometry', () => {
 describe('OverviewImages', () => {
   function setup() {
     let now = 0;
-    const answers: Array<{ level: number; cx: number; cy: number; resolve: (image: CanvasImageSource | null) => void; reject: () => void }> = [];
+    const answers: Array<{ level: number; cx: number; cy: number; resolve: (answer: Found) => void; reject: () => void }> = [];
     const load = vi.fn((level: number, cx: number, cy: number) =>
-      new Promise<CanvasImageSource | null>((resolve, reject) => answers.push({ level, cx, cy, resolve, reject: () => reject(new Error('x')) })));
+      new Promise<Found>((resolve, reject) => answers.push({ level, cx, cy, resolve, reject: () => reject(new Error('x')) })));
     const images = new OverviewImages(load, { now: () => now, capacity: 4 });
     const loaded = vi.fn();
     images.subscribe(loaded);
@@ -48,8 +51,8 @@ describe('OverviewImages', () => {
     images.show(1, { min_x: 0, min_y: 0, max_x: 1, max_y: 0 });
     images.show(1, { min_x: 0, min_y: 0, max_x: 1, max_y: 0 });
     expect(load).toHaveBeenCalledTimes(2);
-    answers[0]!.resolve(picture('a'));
-    answers[1]!.resolve(null);
+    answers[0]!.resolve(found('a'));
+    answers[1]!.resolve(found(null));
     await flush();
     expect(images.get(1, 0, 0)).toEqual(picture('a'));
     expect(images.get(1, 1, 0)).toBeNull();
@@ -59,7 +62,7 @@ describe('OverviewImages', () => {
   it('asks a shown image again once stale, keeping the old one meanwhile', async () => {
     const { images, load, answers, advance } = setup();
     images.show(3, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
-    answers[0]!.resolve(picture('old'));
+    answers[0]!.resolve(found('old'));
     await flush();
     advance(60_000);
     images.show(3, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
@@ -68,9 +71,28 @@ describe('OverviewImages', () => {
     images.show(3, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
     expect(load).toHaveBeenCalledTimes(2);
     expect(images.get(3, 0, 0)).toEqual(picture('old'));
-    answers[1]!.resolve(picture('new'));
+    answers[1]!.resolve(found('new'));
     await flush();
     expect(images.get(3, 0, 0)).toEqual(picture('new'));
+  });
+
+  it('dates an image from its first ask while the browser gives the same URL back', async () => {
+    const { images, answers, loaded, advance } = setup();
+    images.show(1, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
+    answers[0]!.resolve(found('a', 'url-1'));
+    await flush();
+    // Asked again 2 min later: the same URL, so the same image as at 0.
+    advance(120_001);
+    images.show(1, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
+    answers[1]!.resolve(found('a', 'url-1'));
+    await flush();
+    expect(loaded).toHaveBeenLastCalledWith(cellArea(1, 0, 0), 0);
+    // A new URL: a new rendering, dated from this ask.
+    advance(120_001);
+    images.show(1, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
+    answers[2]!.resolve(found('b', 'url-2'));
+    await flush();
+    expect(loaded).toHaveBeenLastCalledWith(cellArea(1, 0, 0), 240_002);
   });
 
   it('retries a failure after a delay, and keeps at most its capacity', async () => {
@@ -91,7 +113,7 @@ describe('OverviewImages', () => {
     const { images, answers, loaded } = setup();
     images.show(1, { min_x: 0, min_y: 0, max_x: 0, max_y: 0 });
     images.clear();
-    answers[0]!.resolve(picture('old version'));
+    answers[0]!.resolve(found('old version'));
     await flush();
     expect(images.get(1, 0, 0)).toBeNull();
     expect(loaded).not.toHaveBeenCalled();

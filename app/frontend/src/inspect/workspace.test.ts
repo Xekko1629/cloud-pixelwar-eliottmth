@@ -38,7 +38,7 @@ describe('overviewLoader', () => {
     const result = load(1, 0, -1);
     await vi.waitFor(() => expect(element.src).toBe('https://storage.googleapis.com/b/v1/1/0_-1.png?sig'));
     element.onload!();
-    expect(await result).toBe(element);
+    expect(await result).toEqual({ image: element, source: 'https://storage.googleapis.com/b/v1/1/0_-1.png?sig' });
   });
 
   it('gives null for an empty area (no image, 404)', async () => {
@@ -46,6 +46,6 @@ describe('overviewLoader', () => {
     const result = load(1, 0, -1);
     await vi.waitFor(() => expect(element.onerror).not.toBeNull());
     element.onerror!();
-    expect(await result).toBeNull();
+    expect(await result).toEqual({ image: null, source: 'https://storage.googleapis.com/b/v1/1/0_-1.png?sig' });
   });
 });

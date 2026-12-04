@@ -101,7 +101,12 @@ ont jusqu'à une minute de retard et regroupent les détails (4 × 4 pixels au n
   par-dessus les images, un pixel d'écran au moins. Le worker reconstruit les images chaque
   minute : une image affichée depuis plus de 2 minutes est redemandée au prochain dessin de
   la toile (déplacement ou delta), jamais par minuterie. Un pixel reçu cesse d'être peint
-  par-dessus quand une image demandée au moins 3 minutes après lui est arrivée.
+  par-dessus quand une image demandée au moins 3 minutes après lui est arrivée. La réponse
+  de `/api/overview` reste 5 minutes dans le cache du navigateur : tant que la même URL
+  revient, le navigateur ressert la même image, qui est donc datée de la première
+  demande de cette URL, pas de la dernière. Sinon les pixels récents disparaîtraient de la
+  vue éloignée jusqu'à un nouveau zoom. Au plus 250 000 pixels reçus sont gardés (un clic
+  de pinceau de taille 100 en fait 10 000).
 - **« Tout le dessin »** : le bouton en haut à droite de la toile cadre la zone peinte (`config/global.bounds`),
   avec une marge, dans les limites du zoom.
 
@@ -191,9 +196,15 @@ la page :
   encore arrivé (« 1 240 en attente »), aperçu affiché ou masqué. Il descend au fil des
   deltas et disparaît à zéro.
 - **Quota et refus** : chaque pixel couvert est **décompté tout de suite** du quota
-  affiché (`PixelInspector.consume`), car `/api/state` ne le voit qu'une fois traité par
-  le worker : deux traits rapides ne croient donc pas avoir tout le quota. Le trait
-  s'arrête au quota restant, et rien n'est dessiné ni envoyé au-delà. Chaque lecture de
+  affiché, avant que `/api/state` ne le voie : deux traits rapides ne croient donc pas
+  avoir tout le quota. Le compte local (`PixelInspector.consume`) se fait à l'envoi de
+  chaque requête, car le serveur impute un pixel à la minute où il le reçoit ; entre-temps
+  les pixels couverts non envoyés (`Brush.unsent`) sont retirés du quota affiché et du
+  quota d'un nouveau trait. Ainsi, un gros trait qui finit d'envoyer après le changement
+  de minute ne fait pas croire au trait suivant qu'il a tout le quota de la nouvelle
+  minute. Le trait s'arrête au quota restant, et rien n'est dessiné ni envoyé au-delà.
+  Un pixel que le serveur refuse quand même (quota consommé ailleurs, depuis Discord ou
+  un autre onglet) est retiré de l'aperçu : il ne sera jamais dessiné. Chaque lecture de
   `/api/state` recale sur le chiffre du serveur (dessins faits depuis Discord compris),
   et c'est lui qui décide. Quand le quota connu est à 0, chaque nouvel essai (clic sur
   « Poser le pixel » ou début de trait) et chaque retour sur l'onglet relisent

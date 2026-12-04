@@ -175,7 +175,7 @@ export function PixelPanel({ inspector, brush, tool, onTool, previewOn, onPrevie
           </span>
         )}
         {quota && remaining !== null && (
-          <QuotaMeter remaining={remaining} limit={quota.limitPerMinute} resetAt={quota.resetAt} />
+          <QuotaMeter remaining={remaining} queued={brush.unsent} limit={quota.limitPerMinute} resetAt={quota.resetAt} />
         )}
       </div>
 
@@ -206,10 +206,11 @@ function useSecondsUntil(at: Date, active: boolean): number {
 }
 
 // Pixels left this minute: a ring that empties, the count, the limit, and when it refills.
-function QuotaMeter({ remaining, limit, resetAt }: { remaining: number; limit: number; resetAt: Date }) {
+// queued: brush pixels covered and not sent yet, already shown as spent.
+function QuotaMeter({ remaining, queued, limit, resetAt }: { remaining: number; queued: number; limit: number; resetAt: Date }) {
   const seconds = useSecondsUntil(resetAt, remaining < limit);
   // The minute is over: the whole limit is back, even before the panel is told.
-  const left = seconds === 0 ? limit : remaining;
+  const left = Math.max(0, (seconds === 0 ? limit : remaining) - queued);
   const used = left < limit;
   const ratio = Math.min(1, left / Math.max(1, limit));
   const circumference = 2 * Math.PI * 15;
