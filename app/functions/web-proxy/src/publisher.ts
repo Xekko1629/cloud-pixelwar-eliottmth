@@ -1,6 +1,6 @@
 import { PubSub } from '@google-cloud/pubsub';
 import { drawShardOf } from '@pixelwar/shared/grid';
-import { MAX_DRAW_BATCH_EVENTS, type PixelDrawBatchEvent } from '@pixelwar/shared/events';
+import { MAX_DRAW_BATCH_BASE64_CHARS, MAX_DRAW_BATCH_EVENTS, type PixelDrawBatchEvent } from '@pixelwar/shared/events';
 import type { WebDrawEvent } from './request';
 
 export type PublishDraw = (event: WebDrawEvent, attributes: Record<string, string>) => Promise<unknown>;
@@ -12,6 +12,40 @@ export interface BatchPublishResult {
 }
 /** Prototype: one publication for all the granted pixels of a request, grouped by shard. */
 export type PublishDrawBatch = (events: readonly WebDrawEvent[], attributes: Record<string, string>) => Promise<BatchPublishResult>;
+
+const batchOf = (events: readonly WebDrawEvent[]): PixelDrawBatchEvent => ({
+  schema_version: 1, type: 'pixel-draw-batch', events,
+});
+/** Pub/Sub sends the JSON as base64; the shard parser caps that data field at 64 KiB. */
+const base64Length = (batch: PixelDrawBatchEvent): number =>
+  Math.ceil(Buffer.byteLength(JSON.stringify(batch), 'utf8') / 3) * 4;
+/**
+ * Chunk one shard's events on both limits: the parser's event count and its base64 data size.
+ * The size check includes the envelope and UTF-8 bytes of the author name, not just the count.
+ */
+function chunkGroup(group: readonly WebDrawEvent[]): PixelDrawBatchEvent[] {
+  const batches: PixelDrawBatchEvent[] = [];
+  let current: WebDrawEvent[] = [];
+  const tooLarge = (event: WebDrawEvent) => {
+    if (base64Length(batchOf([event])) <= MAX_DRAW_BATCH_BASE64_CHARS) return false;
+    throw new Error('Draw event too large for a batch');
+  };
+  for (const event of group) {
+    if (current.length === 0) {
+      tooLarge(event);
+      current = [event];
+      continue;
+    }
+    const candidate = [...current, event];
+    if (candidate.length > MAX_DRAW_BATCH_EVENTS || base64Length(batchOf(candidate)) > MAX_DRAW_BATCH_BASE64_CHARS) {
+      batches.push(batchOf(current));
+      tooLarge(event);
+      current = [event];
+    } else current = candidate;
+  }
+  if (current.length) batches.push(batchOf(current));
+  return batches;
+}
 
 /**
  * pixel-draw-web (ADR-0018): each message carries the attribute `shard`, the owner of its
@@ -38,8 +72,9 @@ export function createDrawPublisher(projectId: string, topicName: string, shards
 
 /**
  * Prototype (ADR-0018 limit n°1): group the granted pixels of one web request by shard and
- * publish at most MAX_DRAW_BATCH_EVENTS events per message. The events keep their own
- * event_id/correlation_id; the shard applies them independently, as with single messages.
+ * publish at most MAX_DRAW_BATCH_EVENTS events per message, also bounded by the parser's
+ * MAX_DRAW_BATCH_BASE64_CHARS. The events keep their own event_id/correlation_id; the shard
+ * applies them independently, as with single messages.
  * This only groups within one request: a later cross-request window would need a batch-level
  * correlation id and must not rely on the request's traceparent for every event.
  */
@@ -60,10 +95,7 @@ export function createBatchDrawPublisher(projectId: string, topicName: string, s
     }
     const publications: Promise<unknown>[] = [];
     for (const [shard, group] of byShard) {
-      for (let start = 0; start < group.length; start += MAX_DRAW_BATCH_EVENTS) {
-        const batch: PixelDrawBatchEvent = {
-          schema_version: 1, type: 'pixel-draw-batch', events: group.slice(start, start + MAX_DRAW_BATCH_EVENTS),
-        };
+      for (const batch of chunkGroup(group)) {
         publications.push(topic.publishMessage({
           data: Buffer.from(JSON.stringify(batch)),
           attributes: { ...attributes, shard: String(shard) },

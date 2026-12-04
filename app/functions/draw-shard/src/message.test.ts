@@ -1,3 +1,4 @@
+import { MAX_DRAW_BATCH_BASE64_CHARS } from '@pixelwar/shared/events';
 import { describe, expect, it } from 'vitest';
 import { webDrawEvents } from '../../web-proxy/src/request';
 import { drawNow, discordDrawEvent, webDrawEvent } from '../../../testing/draw-fixtures';
@@ -64,7 +65,7 @@ describe('parseShardPush', () => {
     expect(reason({ ...push(), subscription: 'projects/demo-pixelwar-test/subscriptions/other' })).toBe('invalid_envelope');
     expect(reason(null)).toBe('invalid_envelope');
     expect(reason({ ...push(), message: { ...push().message, messageId: '0' } })).toBe('invalid_envelope');
-    expect(reason({ ...push(), message: { ...push().message, data: 'a'.repeat(64 * 1024 + 1) } })).toBe('invalid_envelope');
+    expect(reason({ ...push(), message: { ...push().message, data: 'a'.repeat(MAX_DRAW_BATCH_BASE64_CHARS + 1) } })).toBe('invalid_envelope');
     expect(reason({ ...push(), message: { ...push().message, data: 'not base64!' } })).toBe('invalid_data');
     expect(reason({ ...push(), message: { ...push().message, data: Buffer.from('{').toString('base64') } })).toBe('invalid_data');
   });
