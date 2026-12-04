@@ -77,6 +77,7 @@ p {
 .toast,
 .icon-button--glass,
 .pill,
+.zoom-control,
 .pixel-canvas__status {
   background: var(--glass);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
@@ -327,6 +328,21 @@ p {
   pointer-events: none;
 }
 
+/* Footprint of the brush stamp, at the zoom of the grid. */
+.pixel-canvas__brush {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1px solid rgb(0 0 0 / 0.7);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.8);
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.pixel-canvas__brush[data-shape="round"] {
+  border-radius: 50%;
+}
+
 .pixel-canvas__status {
   position: absolute;
   top: 16px;
@@ -337,6 +353,37 @@ p {
   font: 600 0.75rem/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+
+/* Zoom, as on a map: + and − around a vertical slider, bottom right. */
+.zoom-control {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 16px;
+}
+
+/* Narrow screens: kept above the colour dock. */
+@media (max-width: 1000px) {
+  .zoom-control {
+    bottom: 110px;
+  }
+}
+
+.zoom-control__slider {
+  width: 24px;
+  height: 140px;
+  margin: 4px 0;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .pixel-canvas__fit {
@@ -738,7 +785,8 @@ p {
 
 @media (max-width: 720px) {
   .account__name,
-  .pixel-canvas__status {
+  .pixel-canvas__status,
+  .zoom-control {
     display: none;
   }
 

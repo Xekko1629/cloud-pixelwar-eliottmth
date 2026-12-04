@@ -149,9 +149,19 @@ la page :
 
 ## Pinceau (WEB-05)
 
-- Outil « Pinceau » (barre d'outils à gauche de la toile) : taille de **1 à 100** pixels de côté (slider), carré ou
-  rond, couleur de la palette. Glisser sur la toile peint ; le clic droit, la molette
-  enfoncée, deux doigts ou les flèches déplacent la vue.
+- Outil « Pinceau » (barre d'outils à gauche de la toile) : taille de **1 à 100** pixels
+  de la grille (slider, « 8 × 8 » ou « Ø 8 »), carré ou rond, couleur de la palette. Le
+  panneau donne le nombre de pixels coloriés par clic. Avant de cliquer, la forme du
+  pinceau suit le pointeur dans sa couleur, à la taille qu'elle aura sur la toile au zoom
+  courant. Glisser sur la toile peint ; le clic droit, la molette enfoncée, deux doigts
+  ou les flèches déplacent la vue.
+- Le pinceau peint à tous les zooms, vue éloignée comprise (sous ×1/2, WEB-03d) : les
+  deltas y suivent toutes les régions, donc l'aperçu se retire comme ailleurs. Très
+  dézoomé, la forme sous le pointeur garde au moins 6 px d'écran pour rester visible.
+- **Zoom** (`src/canvas/ZoomControl.tsx`) : en bas à droite, + et − autour d'un slider
+  vertical (échelle logarithmique), comme sur une carte. La position du curseur dit à
+  quel point on est proche ; l'infobulle précise la taille d'un pixel (« 1 pixel de la
+  grille = 8 × 8 pixels d'écran »). Masqué sur petit écran (pincement).
 - **Pixels d'un trait** (`src/brush/stroke.ts`) : le pinceau est appliqué en chaque point
   du chemin (Bresenham entre deux événements pointeur, plus les événements regroupés
   par le navigateur), donc un trait rapide n'a pas de trou. Entre deux points voisins,
@@ -162,7 +172,9 @@ la page :
 - **Envoi** (`src/brush/brush.ts`) : le **même pipeline qu'un pixel seul**, sans endpoint
   ni événement propre au pinceau (ADR-0014). Les pixels partent au fil du trait par
   requêtes `POST /api/pixels` de 500 au plus, quatre en parallèle au maximum, et le
-  reste au relâchement. La toile n'affiche que ce que les deltas apportent.
+  reste au relâchement. Un trait commencé pendant l'envoi du précédent attend son tour :
+  le précédent finit d'abord, et aucun pixel couvert n'est abandonné en route. La toile
+  n'affiche que ce que les deltas apportent.
 - **Aperçu** (`src/brush/preview.ts`) : ce qui vient d'être envoyé (trait ou « Poser le
   pixel ») s'affiche tout de suite sur un **calque distinct et semi-transparent**, un
   second canvas posé sur la toile. Ce n'est pas l'état : la toile, elle, ne change
@@ -190,7 +202,7 @@ la page :
 - Un seul message par trait : 3 s après la fin, `/api/state` dit si le dernier refus
   appartient à l'un de ses événements ; l'aperçu du trait est alors retiré tout de
   suite. Après un échec d'envoi, le reste du trait est abandonné, jamais renvoyé
-  automatiquement. En pause, le pinceau ne démarre pas.
+  automatiquement, et retiré de l'aperçu. En pause, le pinceau ne démarre pas.
 - **Démo de charge** : un admin relève la limite d'un compte avec `/admin ratelimit`
   (par exemple 1 000 000 pixels par minute), puis un trait à la taille 100 envoie
   plusieurs milliers de pixels par seconde. Le débit de chaque `draw-shard-<i>` se lit
