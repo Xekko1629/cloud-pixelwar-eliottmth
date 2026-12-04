@@ -716,7 +716,7 @@
       "id": 8,
       "type": "timeseries",
       "title": "Runners GitHub Actions",
-      "description": "Jobs vus par les listeners ARC. En attente : assignés mais pas encore pris par un runner.",
+      "description": "Jobs vus par les listeners ARC. En attente : assignés mais pas encore pris par un runner. Runners démarrés : pods runner en cours d'exécution selon le contrôleur ARC, ils suivent la demande à mesure que les nœuds montent.",
       "datasource": {
         "type": "stackdriver",
         "uid": "cloud-monitoring"
@@ -770,7 +770,7 @@
           },
           "queryType": "promQL",
           "promQLQuery": {
-            "expr": "sum(max by (name) (gha_idle_runners))",
+            "expr": "sum(max by (name) (gha_controller_running_ephemeral_runners))",
             "projectName": "cloud-pixelwar-prod",
             "step": "60s"
           },
@@ -824,7 +824,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "Runners inactifs"
+                "value": "Runners démarrés"
               }
             ]
           }
