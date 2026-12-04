@@ -152,8 +152,9 @@ propagé dans les attributs Pub/Sub `correlation_id` et `traceparent`.
 
 | `event_type` | Sévérité | Quand |
 | --- | --- | --- |
-| `web.proxy.published` | INFO | Publication confirmée |
-| `web.proxy.refused.<code>` | WARNING | Requête refusée (`invalid_identity`, `invalid_body_size` ou code `400`) |
+| `web.proxy.published` | INFO | Publication confirmée ; porte `pixels_requested`, `pixels_granted`, `pixels_refused`, `messages`, `shards` et `message_ids` (chemin batch) |
+| `web.proxy.partially_refused` | WARNING | Quota partiellement accordé ; porte `reason`, `pixels_requested`, `pixels_granted`, `pixels_refused` |
+| `web.proxy.refused.<code>` | WARNING | Requête refusée (`invalid_identity`, `invalid_body_size` ou code `400`) ; un refus de quota porte aussi les compteurs de pixels |
 | `web.proxy.publish_failed` | ERROR | Échec de publication, issue incertaine |
 
 Les logs ne contiennent ni le corps, ni l'en-tête d'identité, ni l'id Discord,

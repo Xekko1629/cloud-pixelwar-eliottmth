@@ -165,8 +165,14 @@ describe('createShardWriter batches', () => {
     const outcomes = await Promise.all([0, 1, 2].map((x) => store.shard.submit(pixel({ x, y: 0, color: 1 }))));
     expect(outcomes).toMatchObject(Array(3).fill({ type: 'applied' }));
     expect(store.events).toHaveLength(1);
-    expect(store.events[0]).toMatchObject({ pixels: 3, tiles: 1, packets: 1, deltas: 1 });
+    expect(store.events[0]).toMatchObject({ pixels: 3, tiles: 1, packets: 1, deltas: 1, queue_depth: 0 });
     expect(store.events[0].age_ms).toEqual({ p50: 1000, p95: 1000, max: 1000 });
+  });
+
+  it('reports how many pixels are still queued when a batch ends', async () => {
+    const store = setup({}, { window_ms: 60_000, max_pending: 1 });
+    await Promise.all([0, 1, 2].map((x) => store.shard.submit(pixel({ x, y: 0, color: 1 }))));
+    expect(store.events.map((event) => event.queue_depth)).toEqual([2, 1, 0]);
   });
 
   it('lists the distinct correlation ids of a batch, up to 100, so that a stroke is traced to its write', async () => {

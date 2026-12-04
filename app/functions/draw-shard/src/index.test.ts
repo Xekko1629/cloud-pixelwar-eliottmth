@@ -172,8 +172,8 @@ describe('draw-shard wiring', () => {
   it('logs one line per batch with the open requests, then flushes the metrics', () => {
     const out: string[] = [];
     const flush = vi.fn(async () => { throw new Error('export failed'); });
-    batchLogger((line) => out.push(line), { value: 7 }, flush)({ pixels: 3, applied: 3 } as ShardBatchEvent);
-    expect(JSON.parse(out[0])).toMatchObject({ function: 'draw-shard', severity: 'INFO', event_type: 'draw.shard.batch', open_requests: 7, pixels: 3 });
+    batchLogger((line) => out.push(line), { value: 7 }, flush)({ pixels: 3, applied: 3, queue_depth: 4 } as ShardBatchEvent);
+    expect(JSON.parse(out[0])).toMatchObject({ function: 'draw-shard', severity: 'INFO', event_type: 'draw.shard.batch', open_requests: 7, pixels: 3, queue_depth: 4 });
     expect(flush).toHaveBeenCalledTimes(1);
     expect(() => batchLogger(() => { throw new Error('stdout closed'); }, { value: 0 })({} as ShardBatchEvent)).not.toThrow();
   });

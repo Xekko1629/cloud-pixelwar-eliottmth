@@ -122,6 +122,8 @@ export interface ShardBatchEvent {
   conflicts: number;
   /** users/{uid}.last_rejection written for the refusals of the batch (one per user, best effort). */
   rejection_writes: number;
+  /** Pixels queued behind this batch when it ended; a growing value means the shard is behind. */
+  queue_depth: number;
   /** How long the oldest pixel waited in the queue before its batch started. */
   wait_ms: number;
   /** Tile reads, summed over packets. */
@@ -446,7 +448,7 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
     const started = performance.now();
     const event: ShardBatchEvent = {
       pixels: items.length, ...correlationsOf(items), applied: 0, ignored: 0, rejected: 0, rejected_reasons: {}, age_ms: null, failed: 0, tiles: 0, tile_reads: 0, packets: 0,
-      deltas: 0, conflicts: 0, rejection_writes: 0, wait_ms: Math.round(started - items[0].queued_at), read_ms: 0, write_ms: 0,
+      deltas: 0, conflicts: 0, rejection_writes: 0, wait_ms: Math.round(started - items[0].queued_at), queue_depth: 0, read_ms: 0, write_ms: 0,
       batch_ms: 0, cached_tiles: 0, cached_bytes: 0,
     };
     let stamp: { processed_at: string; canvas_version: number } | undefined;
@@ -514,6 +516,7 @@ export function createShardWriter(db: Firestore, options: ShardOptions = {}) {
       event.batch_ms = Math.round(performance.now() - started);
       event.cached_tiles = cache.size;
       event.cached_bytes = cachedBytes;
+      event.queue_depth = queue.length;
       try { options.onBatch?.(event); } catch { /* Observability never fails a draw. */ }
     }
   };

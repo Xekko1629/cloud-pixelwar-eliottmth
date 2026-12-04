@@ -91,8 +91,8 @@ describe('web-proxy', () => {
   });
 
   it('publishes one batch per request when the prototype publisher is configured', async () => {
-    const batch = vi.fn().mockResolvedValue('batch-id');
-    const { invoke, publish } = setup({ publish: undefined, publishBatch: batch });
+    const batch = vi.fn().mockResolvedValue({ messageIds: ['batch-id'], messages: 1, shards: 1 });
+    const { invoke, publish, log } = setup({ publish: undefined, publishBatch: batch });
     const pixels = [{ x: 12, y: -40, color: 5 }, { x: 13, y: -40, color: 6 }];
     const res = await invoke(request({ body: { pixels } }));
     expect(batch).toHaveBeenCalledTimes(1);
@@ -105,6 +105,10 @@ describe('web-proxy', () => {
       correlation_id: `${ID.slice(0, -2)}00`,
       event_ids: events.map((event: { event_id: string }) => event.event_id),
     });
+    expect(log.mock.calls).toContainEqual(['INFO', 'Web stroke published.', {
+      event_type: 'web.proxy.published', pixels_requested: 2, pixels_granted: 2, pixels_refused: 0,
+      messages: 1, shards: 1, message_ids: ['batch-id'],
+    }]);
   });
 
   it('answers 503 when the batch publication fails', async () => {
@@ -227,6 +231,15 @@ describe('web-proxy', () => {
       });
     });
 
+    it('logs a partial quota refusal with requested, granted and refused pixels', async () => {
+      const { invoke, log } = setup({ reserve: vi.fn().mockResolvedValue(grant(2, 3, 'insufficient_quota')) });
+      await invoke(request({ body: stroke }));
+      expect(log.mock.calls).toContainEqual(['WARNING', 'Web stroke partially refused.', {
+        event_type: 'web.proxy.partially_refused', reason: 'insufficient_quota',
+        pixels_requested: 3, pixels_granted: 2, pixels_refused: 1,
+      }]);
+    });
+
     it.each([['insufficient_quota', '40'], ['paused', undefined], ['drawing_disabled', undefined]] as const)(
       'answers 429 and publishes nothing when nothing is granted (%s)', async (reason, retryAfter) => {
         const { invoke, publish, log } = setup({ reserve: vi.fn().mockResolvedValue(grant(0, 3, reason)) });
@@ -235,6 +248,10 @@ describe('web-proxy', () => {
         expect(res.status).toHaveBeenCalledWith(429);
         expect(headers(res)['Retry-After']).toBe(retryAfter);
         expect(log.mock.calls.some(([, , fields]) => fields.event_type === `web.proxy.refused.${reason}`)).toBe(true);
+        expect(log.mock.calls).toContainEqual(['WARNING', 'Web draw request refused.', {
+          event_type: `web.proxy.refused.${reason}`, reason,
+          pixels_requested: 3, pixels_granted: 0, pixels_refused: 3,
+        }]);
       });
 
     it('answers 503 and publishes nothing when quota-reserver fails, without logging the error', async () => {

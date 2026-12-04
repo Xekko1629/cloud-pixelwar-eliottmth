@@ -123,6 +123,9 @@ resource.labels.service_name=~"^draw-shard-" jsonPayload.event_type=~"^draw.shar
 
 # R4 : erreurs de toutes les fonctions
 severity>=ERROR
+
+# R5 : lots invalides et refus partiels de quota
+jsonPayload.event_type="draw.shard.invalid" OR jsonPayload.event_type="web.proxy.partially_refused"
 ```
 
 Un pixel web : la réponse `202` de `POST /api/pixels` donne le `correlation_id`. R1 montre
@@ -142,6 +145,7 @@ pixel du trait (après E2 ; avant, le shard n'apparaissait pas). Un `/draw` : R1
 | O6 | Déclencher l'alerte DLQ (message invalide publié en dev sur un topic de test) | Incident et e-mail ; runbook lisible dans l'alerte | Monitoring > Incidents | OBS-04 #76 | A | |
 | O7 | Métriques du cluster et des runners : CPU, RAM, nœuds, pods, jobs ARC | Panneau « nœuds » et « runners » non vides | Grafana | FND-08 #23 | A | |
 | O8 | Métriques log-based du bot : commandes par type, signatures rejetées, refus d'autorisation | Présentes dans Metrics Explorer | Cloud Monitoring | BOT-09 #57 | A | |
+| O9 | Un trait web avec quota partiel, puis un lot invalide publié en dev | `web.proxy.published` porte `pixels_requested/granted/refused`, `messages`, `shards` et `message_ids` ; `web.proxy.partially_refused` apparaît ; `draw.shard.batch` porte `queue_depth` ; l'alerte « Lot invalide reçu par un draw-shard » se déclenche | Logs Explorer ; Monitoring > Incidents | OBS-03 #75 | A, B | |
 
 ## 8. Scaling (sujet §4, §5.2 et §5.3 ; OBS-05a/b, FND-09)
 

@@ -4,8 +4,14 @@ import { MAX_DRAW_BATCH_EVENTS, type PixelDrawBatchEvent } from '@pixelwar/share
 import type { WebDrawEvent } from './request';
 
 export type PublishDraw = (event: WebDrawEvent, attributes: Record<string, string>) => Promise<unknown>;
+/** What one batched stroke published, for the web.proxy.published log line. */
+export interface BatchPublishResult {
+  messageIds: string[];
+  messages: number;
+  shards: number;
+}
 /** Prototype: one publication for all the granted pixels of a request, grouped by shard. */
-export type PublishDrawBatch = (events: readonly WebDrawEvent[], attributes: Record<string, string>) => Promise<unknown>;
+export type PublishDrawBatch = (events: readonly WebDrawEvent[], attributes: Record<string, string>) => Promise<BatchPublishResult>;
 
 /**
  * pixel-draw-web (ADR-0018): each message carries the attribute `shard`, the owner of its
@@ -40,7 +46,7 @@ export function createDrawPublisher(projectId: string, topicName: string, shards
 export function createBatchDrawPublisher(projectId: string, topicName: string, shards: number, client?: PubSub): PublishDrawBatch {
   let topic: ReturnType<PubSub['topic']> | undefined;
   return async (events, attributes) => {
-    if (events.length === 0) return [];
+    if (events.length === 0) return { messageIds: [], messages: 0, shards: 0 };
     topic ??= (client ?? new PubSub({ projectId })).topic(topicName, {
       batching: { maxMessages: 100, maxMilliseconds: 10 },
       gaxOpts: { timeout: 5000, retry: null },
@@ -68,6 +74,10 @@ export function createBatchDrawPublisher(projectId: string, topicName: string, s
     // after the response, even when one message failed.
     const results = await Promise.allSettled(publications);
     if (results.some((result) => result.status === 'rejected')) throw new Error('Publication failed');
-    return results.map((result) => result.status === 'fulfilled' ? result.value : undefined);
+    return {
+      messageIds: results.flatMap((result) => result.status === 'fulfilled' && result.value !== undefined ? [String(result.value)] : []),
+      messages: publications.length,
+      shards: byShard.size,
+    };
   };
 }
