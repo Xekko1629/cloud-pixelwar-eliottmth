@@ -17,3 +17,25 @@ spec:
         - action: keep
           sourceLabels: [__name__]
           regex: gha_(assigned_jobs|running_jobs|idle_runners|busy_runners|desired_runners|max_runners)
+---
+# The controller counts the runner pods of each scale set from their state, at each scrape.
+# A count of runner containers in GKE metrics overcounts: short jobs replace pods within a sample.
+apiVersion: monitoring.googleapis.com/v1
+kind: PodMonitoring
+metadata:
+  name: arc-controller
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: controller-manager
+      app.kubernetes.io/part-of: gha-rs-controller
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.interval }}
+      # One series per scale set; the rest is controller-runtime internals
+      metricRelabeling:
+        - action: keep
+          sourceLabels: [__name__]
+          regex: gha_controller_running_ephemeral_runners

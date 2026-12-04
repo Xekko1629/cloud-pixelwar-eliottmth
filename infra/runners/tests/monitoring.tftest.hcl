@@ -37,13 +37,16 @@ run "listener_metrics_are_exposed_and_collected" {
   command = plan
 
   assert {
-    condition     = yamldecode(helm_release.arc_controller.values[0]).metrics.listenerAddr == ":8080"
-    error_message = "Without the metrics block, the ARC chart disables the metrics of the listeners."
+    condition = (
+      yamldecode(helm_release.arc_controller.values[0]).metrics.listenerAddr == ":8080" &&
+      yamldecode(helm_release.arc_controller.values[0]).metrics.controllerManagerAddr == ":8080"
+    )
+    error_message = "Without the metrics block, the ARC chart disables the metrics of the listeners and of the controller."
   }
 
   assert {
     condition     = helm_release.arc_metrics.namespace == helm_release.arc_controller.namespace
-    error_message = "A PodMonitoring only selects pods of its namespace: the listeners run next to the controller."
+    error_message = "A PodMonitoring only selects pods of its namespace: the controller and the listeners run there."
   }
 }
 
