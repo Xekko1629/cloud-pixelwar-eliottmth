@@ -58,7 +58,7 @@ Les autres champs (`event_id`, `occurred_at`, `source`, `actor`, `payload`) ne v
 | Topic | Producteur(s) | Consommateur(s) (abonnement) | Ticket(s) |
 |---|---|---|---|
 | `discord-command` | `discord-proxy` (après réponse différée `type: 5`) | `command-worker` | BOT-03, BOT-04 |
-| `pixel-draw-web` | Événements `pixel-draw` (section 3.2) avec l'attribut `shard` : `web-proxy` (`POST /api/pixels`, un message par pixel accordé de la requête, [ADR-0014](adr/0014-un-evenement-par-pixel.md), [ADR-0017](adr/0017-quota-reserve-avant-publication.md)) ; `command-worker` pour `/draw` (`source = discord`), après la réservation de son quota | `draw-shard-<i>`, abonnement filtré `attributes.shard = "<i>"` ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)) | DRAW-01, DRAW-05, BOT-04 |
+| `pixel-draw-web` | Événements `pixel-draw` (section 3.2) avec l'attribut `shard` : `web-proxy` (`POST /api/pixels`, lots `pixel-draw-batch` de 100 événements / 64 Kio de base64 au plus, [ADR-0014](adr/0014-un-evenement-par-pixel.md), [ADR-0017](adr/0017-quota-reserve-avant-publication.md)) ; `command-worker` pour `/draw` (`source = discord`), après la réservation de son quota | `draw-shard-<i>`, abonnement filtré `attributes.shard = "<i>"` ([ADR-0018](adr/0018-draw-shards-proprietaire-par-region.md)) | DRAW-01, DRAW-05, BOT-04 |
 | `pixel-processed` | `draw-shard-<i>`, un message par pixel Discord écrit ou ignoré | `discord-notifier` | DRAW-05, BOT-05 |
 | `pixel-rejected` | `draw-shard-<i>` pour un pixel Discord refusé (pause, hors grille, trop vieux, tuile pleine) ; `command-worker` quand le `quota-reserver` refuse un pixel Discord | `discord-notifier` | DRAW-05, BOT-05 |
 | `command-rejected` | `command-worker` (`/admin` ou `/snapshot` non autorisé) | `discord-notifier` (réponse du refus) | BOT-04, BOT-08 |
@@ -108,14 +108,15 @@ Le `command-worker` revalide le message de bout en bout : `event_id`, `correlati
 
 ### 3.2 `pixel-draw`
 
-Un message = un pixel ([ADR-0014](adr/0014-un-evenement-par-pixel.md), consigne de l'encadrant du 20/11) : `pixels` contient **exactement un** élément. Le tableau est conservé pour garder le contrat de DATA-02 ; un message avec 0 ou plusieurs pixels est invalide (`400`, puis DLQ). Un trait de brush devient une rafale d'événements unitaires.
+Un événement = un pixel ([ADR-0014](adr/0014-un-evenement-par-pixel.md), consigne de l'encadrant du 20/11) : `pixels` contient **exactement un** élément. Le tableau est conservé pour garder le contrat de DATA-02 ; un événement avec 0 ou plusieurs pixels est invalide : le message unitaire est refusé (`400`, puis DLQ) et, dans un lot, le parseur refuse l'enveloppe entière (`400`, puis DLQ) car tous les événements sont validés avant l'écriture. Un trait de brush devient une rafale d'événements unitaires.
 
-> **Prototype (branche `feature/web-proxy-batching`)** : le `web-proxy` peut transporter
-> plusieurs de ces événements dans une enveloppe `pixel-draw-batch` (100 au plus), pour
-> réduire le nombre de requêtes push ([détail](web-proxy-batching.md)). Chaque événement
-> interne garde le contrat ci-dessous, y compris `pixels` à exactement un élément. Le
-> `draw-shard` accepte l'enveloppe et le message unitaire ; Discord et l'outil de charge
-> restent unitaires. Ce n'est pas un changement d'ADR-0014 : un pixel reste un événement.
+> **Transport web** : le `web-proxy` peut transporter plusieurs de ces événements
+> dans une enveloppe `pixel-draw-batch` (100 événements et 64 Kio de base64 au plus),
+> pour réduire le nombre de requêtes push ([détail](web-proxy-batching.md)). Chaque
+> événement interne garde le contrat ci-dessous, y compris `pixels` à exactement un
+> élément. Le `draw-shard` accepte l'enveloppe et le message unitaire ; Discord et
+> l'outil de charge restent unitaires. Ce n'est pas un changement d'ADR-0014 : un
+> pixel reste un événement.
 
 | Champ | Type | Obligatoire | Contrainte | Origine |
 |---|---|---|---|---|
