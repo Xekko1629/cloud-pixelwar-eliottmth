@@ -30,10 +30,12 @@ variable "deployer_roles" {
   type        = set(string)
   default = [
     # infra/bootstrap: sources bucket, image registry, build identity
-    "roles/storage.admin",           # state objects, function sources bucket and objects
-    "roles/artifactregistry.admin",  # pixelwar repository (function images, frontend image)
-    "roles/iam.serviceAccountAdmin", # runtime, invoker, build and gateway identities
-    "roles/iam.serviceAccountUser",  # actAs those identities when attaching them to a function or gateway
+    "roles/storage.admin",          # state objects, function sources bucket and objects
+    "roles/artifactregistry.admin", # pixelwar repository (function images, frontend image)
+    # Runtime, invoker, build and gateway identities: the deployerServiceAccountAdmin custom
+    # role and a conditional policy grant (ci-identities.tf), not roles/iam.serviceAccountAdmin,
+    # which would also let the deployer change the policy of its own account.
+    "roles/iam.serviceAccountUser", # actAs those identities when attaching them to a function or gateway
     # infra/serverless: functions, frontend service, broker, data, scheduled jobs
     "roles/cloudfunctions.admin",
     "roles/run.admin",

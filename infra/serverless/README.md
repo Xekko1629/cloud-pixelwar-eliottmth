@@ -98,8 +98,9 @@ ou la livraison supprimerait les abonnements et leurs messages. Voir
 
 - Seule son identité d'exécution reçoit `roles/iam.serviceAccountTokenCreator`, sur
   le seul compte `session-signer`. Ce binding demande au deployer le droit
-  `iam.serviceAccounts.setIamPolicy` sur ce compte (rôle `serviceAccountAdmin` de
-  SEC-01, #136).
+  `iam.serviceAccounts.setIamPolicy` sur ce compte : rôle
+  `deployerServiceAccountIamPolicy`, accordé sur le projet sauf sur les comptes de
+  la CI (`infra/iam/ci-identities.tf`).
 - Secrets `discord-application-id` et `discord-oauth-client-secret`, en versions
   numériques explicites.
 - L'output `frontend_origin` donne l'URL déterministe du frontend : seule origine

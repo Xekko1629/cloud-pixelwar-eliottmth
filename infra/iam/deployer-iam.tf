@@ -1,7 +1,8 @@
 # Resource-scoped IAM management for the CI deployer. Persistent resources live in
 # this stack; the disposable stacks only add bindings on them (secretAccessor for a
 # runtime, Workload Identity for External Secrets). These roles are bound on each
-# resource, never at project level.
+# resource. The service account one is also bound on the project, under a condition
+# that leaves out the CI identities (ci-identities.tf).
 locals {
   deployer_iam_policy_roles = {
     secret = {
@@ -22,7 +23,7 @@ resource "google_project_iam_custom_role" "deployer_iam_policy" {
 
   role_id     = each.value.role_id
   title       = each.value.title
-  description = "IAM policy of one resource only; bound per resource, never on the project."
+  description = "IAM policy of resources only; bound per resource, or on the project under a condition."
   permissions = each.value.permissions
 
   depends_on = [google_project_service.apis]

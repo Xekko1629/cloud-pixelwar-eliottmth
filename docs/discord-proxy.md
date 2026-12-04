@@ -130,7 +130,8 @@ Le proxy est déclaré dans `infra/serverless/discord-proxy.tf`, le topic
 `infra/serverless/discord-command.tf`. Le worker de diagnostic
 `discord-command-verify` a été retiré quand le `command-worker` l'a remplacé, avec
 sa phase IAM dédiée (`infra/iam/discord-verify.tf`) : le deployer gère désormais
-les politiques des comptes de service par `roles/iam.serviceAccountAdmin`.
+les politiques des comptes de service, sauf celles des comptes de la CI
+(`infra/iam/ci-identities.tf`).
 
 - `enable_discord_pipeline` crée les fonctions, identités et topics, **en dev seulement**.
 - `enable_discord_delivery` crée les abonnements push, leurs DLQ et les droits de

@@ -93,7 +93,8 @@ locals {
   overview_push_invokers = local.overview_enabled ? { overview_worker = module.overview_worker[0].invoker_service_account_name } : {}
 }
 
-# The CI deployer manages service account policies (roles/iam.serviceAccountAdmin, infra/iam).
+# The CI deployer manages service account policies, except those of the CI identities
+# (conditional grant, infra/iam/ci-identities.tf).
 resource "google_service_account_iam_member" "push_token_creator" {
   for_each = merge(local.push_invokers, local.overview_push_invokers, local.draw_shard_push_invokers)
 
