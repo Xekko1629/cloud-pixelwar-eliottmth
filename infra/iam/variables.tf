@@ -49,9 +49,10 @@ variable "deployer_roles" {
     # servicemanagement.services.bind (enabling the gateway managed service) is granted by
     # the deployerManagedServiceBind custom role (deployer-iam.tf): no predefined role
     # grantable on a project holds it without the rest of servicemanagement.admin.
-    # Alert policies, dashboards and log-based metrics (OBS tickets)
+    # Alert policies and notification channels (OBS tickets). The notification rules that
+    # Logging creates for log-based alerts come from the deployerLogAlertRules custom role
+    # (deployer-iam.tf), not roles/logging.configWriter, which also exports logs (sinks).
     "roles/monitoring.editor",
-    "roles/logging.configWriter",
     # infra/foundation: VPC and subnet (present in both environments)
     "roles/compute.networkAdmin",
   ]

@@ -153,6 +153,26 @@ run "deployer_managed_service_bind_only" {
   }
 }
 
+run "deployer_log_alert_rules_only" {
+  command = plan
+
+  assert {
+    condition = (
+      length(google_project_iam_custom_role.deployer_log_alert_rules.permissions) == 5 &&
+      alltrue([for permission in google_project_iam_custom_role.deployer_log_alert_rules.permissions : startswith(permission, "logging.notificationRules.")])
+    )
+    error_message = "Log-based alert policies need the notification rules of Logging, nothing else of it."
+  }
+
+  assert {
+    condition = length(setintersection(
+      toset([for binding in google_project_iam_member.deployer : binding.role]),
+      toset(["roles/logging.configWriter", "roles/logging.admin"])
+    )) == 0
+    error_message = "logging.configWriter and logging.admin also create sinks, which export logs to any project."
+  }
+}
+
 run "deployer_least_privilege" {
   command = plan
 
