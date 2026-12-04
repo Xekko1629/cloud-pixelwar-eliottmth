@@ -11,9 +11,10 @@
 ## Ce que fait la branche
 
 1. `web-proxy` regroupe les pixels accordés d'une requête par `drawShardOf`.
-2. Il publie au plus `MAX_DRAW_BATCH_EVENTS = 100` événements par message, avec
-   l'attribut `shard` habituel. Une requête de 500 pixels produit donc 1 à 5 messages
-   par shard (en pratique 1 ou 2), au lieu de 500.
+2. Il publie au plus `MAX_DRAW_BATCH_EVENTS = 100` événements par message, et
+   `MAX_DRAW_BATCH_BASE64_CHARS = 64 Kio` de données base64 ; le lot est coupé sur
+   la taille sérialisée, pas seulement sur le nombre. Une requête de 500 pixels
+   produit donc 1 à 5 messages par shard (en pratique 1 ou 2), au lieu de 500.
 3. Le message a la forme suivante ; les événements internes sont exactement les
    `pixel-draw` de la section 3.2 de [`events.md`](events.md) :
 
@@ -101,8 +102,10 @@ batching, contrairement à `loadtest publish`/`coldburst` qui publient directeme
   temps produisent quatre lots distincts, pas un lot commun.
 - Un seul `correlation_id` par lot en pratique (celui du trait). Le parseur accepte
   plusieurs corrélations, mais le `traceparent` reste celui de la requête qui a publié.
-- `MAX_DRAW_BATCH_EVENTS = 100` pour rester sous la limite de corps du push
-  (`MAX_PUSH_BYTES = 128 Kio`, données base64 ≤ 64 Kio).
+- `MAX_DRAW_BATCH_EVENTS = 100` et `MAX_DRAW_BATCH_BASE64_CHARS = 64 Kio` pour
+  rester sous la limite de corps du push (`MAX_PUSH_BYTES = 128 Kio`, données
+  base64 ≤ 64 Kio). Le découpage vérifie la taille sérialisée de l'enveloppe et des
+  événements, octets UTF-8 compris.
 - Les logs `web.proxy.published` portent `pixels_requested`, `pixels_granted`,
   `pixels_refused`, `messages`, `shards` et `message_ids` ; un refus partiel de quota
   produit aussi `web.proxy.partially_refused`. La ligne `draw.shard.batch` porte

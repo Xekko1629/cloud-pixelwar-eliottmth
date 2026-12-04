@@ -1,6 +1,6 @@
 import { canonicalEventId } from '@pixelwar/shared/grid';
 import { stableId, type DrawCommand } from '@pixelwar/shared/drawing';
-import { MAX_DRAW_BATCH_EVENTS, type DiscordContext } from '@pixelwar/shared/events';
+import { MAX_DRAW_BATCH_BASE64_CHARS, MAX_DRAW_BATCH_EVENTS, type DiscordContext } from '@pixelwar/shared/events';
 
 /** A Discord interaction token makes a pixel event up to a few KiB; a batch stays under 64 KiB. */
 export const MAX_PUSH_BYTES = 128 * 1024;
@@ -60,7 +60,7 @@ function parsePixelEvent(value: unknown, applicationId?: string): { command: Dra
 export function parseShardPush(body: unknown, subscription: string, applicationId?: string) {
   if (!record(body) || body.subscription !== subscription || !record(body.message) ||
       typeof body.message.messageId !== 'string' || !/^[1-9][0-9]{0,39}$/.test(body.message.messageId) ||
-      typeof body.message.data !== 'string' || body.message.data.length < 1 || body.message.data.length > 64 * 1024) {
+      typeof body.message.data !== 'string' || body.message.data.length < 1 || body.message.data.length > MAX_DRAW_BATCH_BASE64_CHARS) {
     throw new InvalidShardMessage('invalid_envelope');
   }
   const decoded = Buffer.from(body.message.data, 'base64');

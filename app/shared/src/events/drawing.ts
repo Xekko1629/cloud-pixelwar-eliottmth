@@ -21,6 +21,12 @@ export type PixelDrawEvent = DrawEnvelope & (
  * The batch is capped so that its base64 body stays under the draw-shard push limit.
  */
 export const MAX_DRAW_BATCH_EVENTS = 100;
+/**
+ * The draw-shard parser refuses a Pub/Sub data field longer than this, in base64 characters.
+ * The publisher chunks on the serialized batch, not only on the event count: one large event
+ * (long author name, coordinates at the limit) must not make a 100-event batch oversized.
+ */
+export const MAX_DRAW_BATCH_BASE64_CHARS = 64 * 1024;
 export interface PixelDrawBatchEvent {
   schema_version: 1;
   type: 'pixel-draw-batch';

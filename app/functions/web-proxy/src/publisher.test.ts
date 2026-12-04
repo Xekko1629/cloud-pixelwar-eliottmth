@@ -6,7 +6,8 @@ vi.mock('@google-cloud/pubsub', () => ({ PubSub: class {
   topic(...args: unknown[]) { mocks.topic(...args); return { publishMessage: mocks.publishMessage }; }
 } }));
 import { drawShardOf } from '@pixelwar/shared/grid';
-import { MAX_DRAW_BATCH_EVENTS } from '@pixelwar/shared/events';
+import { MAX_DRAW_BATCH_BASE64_CHARS, MAX_DRAW_BATCH_EVENTS } from '@pixelwar/shared/events';
+import { parseShardPush } from '../../draw-shard/src/message';
 import { createBatchDrawPublisher, createDrawPublisher } from './publisher';
 import { batchPublisherFromEnv, publisherFromEnv } from './index';
 import { webDrawEvents } from './request';
@@ -75,6 +76,46 @@ describe('pixel-draw-web publisher', () => {
     expect(second).toEqual({ messageIds: ['1', '1'], messages: 2, shards: 1 });
     expect(publishMessage).toHaveBeenCalledTimes(2);
     expect(publishMessage.mock.calls.map(([message]) => JSON.parse(message.data.toString('utf8')).events.length)).toEqual([MAX_DRAW_BATCH_EVENTS, 1]);
+  });
+
+  it('keeps every batch under the draw-shard base64 limit at the event count cap', async () => {
+    const publishMessage = vi.fn().mockResolvedValue('1');
+    const topic = vi.fn().mockReturnValue({ publishMessage });
+    // Worst realistic event: 32 four-byte code points in the author name, coordinates at the
+    // limit, maximum color index. 100 of them are close to the 64 KiB parser limit.
+    const pixels = Array.from({ length: MAX_DRAW_BATCH_EVENTS }, (_, x) => ({ x: x - 50, y: 1_000_000_000, color: 16 }));
+    const stroke = webDrawEvents(pixels, { uid: '423456789012345678', name: '😀'.repeat(32) }, 0);
+    const result = await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 1, { topic } as unknown as PubSub)(
+      stroke.events, { correlation_id: stroke.correlation_id, traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01` },
+    );
+    expect(result.messages).toBeGreaterThanOrEqual(1);
+    for (const [message] of publishMessage.mock.calls) {
+      const data = message.data.toString('base64');
+      expect(data.length).toBeLessThanOrEqual(MAX_DRAW_BATCH_BASE64_CHARS);
+      const body = JSON.parse(message.data.toString('utf8'));
+      expect(body.events.length).toBeLessThanOrEqual(MAX_DRAW_BATCH_EVENTS);
+      expect(() => parseShardPush({
+        subscription: 'projects/demo-pixelwar-test/subscriptions/draw-shard',
+        message: { messageId: '1', data, attributes: message.attributes },
+      }, 'projects/demo-pixelwar-test/subscriptions/draw-shard')).not.toThrow();
+    }
+  });
+
+  it('splits on serialized size even when the event count is small', async () => {
+    const publishMessage = vi.fn().mockResolvedValue('1');
+    const topic = vi.fn().mockReturnValue({ publishMessage });
+    const stroke = webDrawEvents([{ x: 0, y: 0, color: 1 }, { x: 1, y: 0, color: 1 }, { x: 2, y: 0, color: 1 }],
+      { uid: '423456789012345678', name: 'Synthetic user' }, 0);
+    // A name longer than production's 32 code points: the guard must not rely on that cap.
+    const large = stroke.events.map((event) => ({ ...event, actor: { ...event.actor, name: 'x'.repeat(25_000) } }));
+    const result = await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 1, { topic } as unknown as PubSub)(
+      large, { correlation_id: stroke.correlation_id, traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01` },
+    );
+    expect(result).toEqual({ messageIds: ['1', '1', '1'], messages: 3, shards: 1 });
+    for (const [message] of publishMessage.mock.calls) {
+      expect(message.data.toString('base64').length).toBeLessThanOrEqual(MAX_DRAW_BATCH_BASE64_CHARS);
+      expect(JSON.parse(message.data.toString('utf8')).events).toHaveLength(1);
+    }
   });
 
   it('waits for every batch publication before rejecting', async () => {
