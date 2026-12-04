@@ -46,6 +46,7 @@
 
 - [Architecture et frontières de sécurité](architecture.md)
 - [Identités et rôles IAM](iam.md)
+- [Audit IAM du 4 décembre 2026 : moindre privilège](audit-iam.md)
 - [Décisions d'architecture et règles de rédaction](adr/README.md)
 - [Module Cloud Run function](../infra/serverless/modules/function/README.md)
 - [Module API Gateway](../infra/serverless/modules/api-gateway/README.md)
