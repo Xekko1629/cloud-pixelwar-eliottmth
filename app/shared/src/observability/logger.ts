@@ -4,6 +4,7 @@ import { correlationKey } from './context';
 export type Severity = 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
 export interface LogFields {
   event_type?: string;
+  correlation_id?: string;
   user_id?: string;
   reason?: string;
   pixels_requested?: number;
@@ -13,11 +14,17 @@ export interface LogFields {
   shards?: number;
   message_ids?: readonly string[];
   batch_id?: string;
+  'logging.googleapis.com/trace'?: string;
+  'logging.googleapis.com/spanId'?: string;
+  'logging.googleapis.com/trace_sampled'?: boolean;
 }
 
 /** Only these optional fields are copied: a log call never spreads a request or an Error. */
 const SAFE_LOG_FIELDS = [
   'reason', 'pixels_requested', 'pixels_granted', 'pixels_refused', 'messages', 'shards', 'message_ids', 'batch_id',
+] as const;
+const SAFE_TRACE_FIELDS = [
+  'logging.googleapis.com/trace', 'logging.googleapis.com/spanId', 'logging.googleapis.com/trace_sampled',
 ] as const;
 
 export interface LoggerOptions {
@@ -52,9 +59,12 @@ export function createLogger(options: LoggerOptions) {
       message,
       function: options.serviceName,
       event_type: fields.event_type ?? null,
-      correlation_id: active.getValue(correlationKey) ?? null,
+      correlation_id: active.getValue(correlationKey) ?? fields.correlation_id ?? null,
       user_id: fields.user_id ?? null,
     };
+    for (const key of SAFE_TRACE_FIELDS) {
+      if (fields[key] !== undefined) record[key] = fields[key];
+    }
     Object.assign(record, logContextFields(active, options.projectId));
     // Only known fields: never spread a request, message, token or Error object.
     for (const key of SAFE_LOG_FIELDS) {

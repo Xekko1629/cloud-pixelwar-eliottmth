@@ -80,11 +80,14 @@ export function createWebProxyHandler(options: Options): HttpFunction {
       reservation = await options.reserve({ reservation_id: stroke.correlation_id, uid: identity.uid, pixel_count: stroke.events.length });
     } catch {
       // Never the error: it may carry the request. Nothing is published, nothing is lost.
-      log('ERROR', 'Quota reservation failed; nothing published.', { event_type: 'web.proxy.quota_unavailable' });
+      log('ERROR', 'Quota reservation failed; nothing published.', {
+        event_type: 'web.proxy.quota_unavailable', correlation_id: stroke.correlation_id,
+      });
       res.status(503).json({ error: 'quota_unavailable' }); return;
     }
     if (reservation.granted === 0) {
       refuse(reservation.reason ?? 'insufficient_quota', {
+        correlation_id: stroke.correlation_id,
         reason: reservation.reason ?? 'insufficient_quota',
         pixels_requested: stroke.events.length,
         pixels_granted: 0,
@@ -93,21 +96,24 @@ export function createWebProxyHandler(options: Options): HttpFunction {
       if (reservation.retry_after_seconds !== null) res.set('Retry-After', String(reservation.retry_after_seconds));
       res.status(429).json({ error: reservation.reason, retry_after_seconds: reservation.retry_after_seconds }); return;
     }
-    if (reservation.refused) {
-      log('WARNING', 'Web stroke partially refused.', {
-        event_type: 'web.proxy.partially_refused',
-        reason: reservation.reason ?? 'insufficient_quota',
-        pixels_requested: stroke.events.length,
-        pixels_granted: reservation.granted,
-        pixels_refused: reservation.refused,
-      });
-    }
     const events = stroke.events.slice(0, reservation.granted);
     const publish = options.publish;
     const publishBatch = options.publishBatch;
 
     try {
       await telemetry.request(stroke.correlation_id, async (operation) => {
+        const traceFields = operation.logFields();
+        if (reservation.refused) {
+          log('WARNING', 'Web stroke partially refused.', {
+            event_type: 'web.proxy.partially_refused',
+            correlation_id: stroke.correlation_id,
+            ...traceFields,
+            reason: reservation.reason ?? 'insufficient_quota',
+            pixels_requested: stroke.events.length,
+            pixels_granted: reservation.granted,
+            pixels_refused: reservation.refused,
+          });
+        }
         operation.source('web');
         operation.outcome('error', 'publish');
         const attributes = operation.attributes();
@@ -123,6 +129,8 @@ export function createWebProxyHandler(options: Options): HttpFunction {
         // without it, the single path publishes one message per granted pixel.
         log('INFO', 'Web stroke published.', {
           event_type: 'web.proxy.published',
+          correlation_id: stroke.correlation_id,
+          ...traceFields,
           pixels_requested: stroke.events.length,
           pixels_granted: reservation.granted,
           pixels_refused: reservation.refused ?? 0,
@@ -133,7 +141,9 @@ export function createWebProxyHandler(options: Options): HttpFunction {
     } catch {
       // Never log the SDK Error: it may carry the message. Some pixels may already be published,
       // and a timeout leaves the outcome uncertain: they stay valid (ADR-0014).
-      log('ERROR', 'Web stroke publication failed; some pixels may be published.', { event_type: 'web.proxy.publish_failed' });
+      log('ERROR', 'Web stroke publication failed; some pixels may be published.', {
+        event_type: 'web.proxy.publish_failed', correlation_id: stroke.correlation_id,
+      });
       res.status(503).json({ error: 'publish_unavailable' }); return;
     }
     res.status(202).json({
