@@ -1,3 +1,4 @@
+import { PALETTE } from '@pixelwar/shared/grid';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ApiClient } from '../api/client';
 import { fetchOverviewUrl } from '../api/grid';
@@ -70,6 +71,14 @@ export function Workspace({ api, live }: { api: ApiClient; live: LiveCanvas }) {
   const [tool, setTool] = useState<CanvasTool>('inspect');
   const { selected } = useSyncExternalStore(inspector.subscribe, inspector.getState);
   const { config, tiles } = useSyncExternalStore(live.subscribeState, live.getState);
+  // Size and shape only: the stroke status changes at every move and must not re-render here.
+  const brushSize = useSyncExternalStore(brush.subscribe, () => brush.getState().size);
+  const brushShape = useSyncExternalStore(brush.subscribe, () => brush.getState().shape);
+  const brushColor = useSyncExternalStore(inspector.subscribe, () => inspector.getState().brushColor);
+  const brushSettings = useMemo(
+    () => ({ size: brushSize, shape: brushShape, color: PALETTE[brushColor - 1] ?? '#000' }),
+    [brushSize, brushShape, brushColor],
+  );
   // Pixels sent whose delta has not arrived yet, shown or not on the preview layer.
   const subscribePending = useMemo(() => (listener: () => void) => preview.subscribe(() => listener()), [preview]);
   const pending = useSyncExternalStore(subscribePending, () => preview.size);
@@ -120,6 +129,7 @@ export function Workspace({ api, live }: { api: ApiClient; live: LiveCanvas }) {
         live={live}
         tool={tool}
         stroke={stroke}
+        brush={brushSettings}
         preview={preview}
         selected={tool === 'inspect' ? selected : null}
         grid={config?.size ?? null}

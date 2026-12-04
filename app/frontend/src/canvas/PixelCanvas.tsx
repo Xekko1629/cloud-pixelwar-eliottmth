@@ -1,12 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Bounds, GridSize } from '@pixelwar/shared/grid';
+import type { BrushShape } from '../brush/stroke';
 import type { CanvasUpdates, TileChange } from '../realtime/live';
-import { fitCamera, pixelAt, screenX, screenY, visiblePixels, type Camera, type Point, type Viewport } from './camera';
+import { brushFootprint } from './brush-cursor';
+import { fitCamera, pixelAt, zoomAt, screenX, screenY, visiblePixels, type Camera, type Point, type Viewport } from './camera';
 import { FrameIcon } from '../ui/icons';
 import { CanvasController } from './controller';
 import { RecentPixels, isFarView, overviewLevel, visibleCells, type OverviewImages } from './overview';
 import { drawLayer, drawOverview, drawTiles, drawViewport, type TileRef } from './renderer';
 import { TileImageCache, type TileColorsSource } from './tiles';
+import { ZoomControl } from './ZoomControl';
 
 // One 64×64 canvas per painted tile, drawn scaled with drawImage: never a DOM element per pixel.
 function createTileImage(rgba: Uint8ClampedArray<ArrayBuffer>): HTMLCanvasElement {
@@ -16,9 +19,6 @@ function createTileImage(rgba: Uint8ClampedArray<ArrayBuffer>): HTMLCanvasElemen
   canvas.getContext('2d')?.putImageData(new ImageData(rgba, 64, 64), 0, 0);
   return canvas;
 }
-
-const formatZoom = (zoom: number) =>
-  (zoom >= 10 ? zoom.toFixed(0) : zoom >= 1 ? zoom.toFixed(1) : `1/${Math.round(1 / zoom)}`);
 
 // Full-size canvas of the grid. Redraws only when the camera, the size or a realtime delta
 // changes something, in the next animation frame: no render loop and no polling. Deltas
@@ -32,6 +32,9 @@ export interface StrokeHandlers {
 
 export type CanvasTool = 'inspect' | 'brush';
 
+// Zoomed far out, a stamp is smaller than this on screen: it is drawn this big to stay visible.
+const MIN_CURSOR_SIDE = 6;
+
 /** A transparent layer over the canvas: the preview of what was just sent (WEB-05). */
 export interface CanvasLayer extends TileColorsSource {
   keys(): TileRef[];
@@ -44,6 +47,8 @@ export interface PixelCanvasProps {
   // the other mouse buttons, two fingers and the keyboard still move the camera.
   tool?: CanvasTool;
   stroke?: StrokeHandlers;
+  // Shown under the pointer in brush mode, at the zoom: the pixels one click colours.
+  brush?: { size: number; shape: BrushShape; color: string };
   preview?: CanvasLayer;
   // The selected pixel, outlined on the canvas (WEB-04).
   selected?: Point | null;
@@ -58,12 +63,13 @@ export interface PixelCanvasProps {
 }
 
 export function PixelCanvas({
-  live, tool = 'inspect', stroke, preview, selected = null, grid = null, overview, bounds = null, onSelect,
+  live, tool = 'inspect', stroke, brush, preview, selected = null, grid = null, overview, bounds = null, onSelect,
 }: PixelCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLCanvasElement>(null);
   const statusRef = useRef<HTMLOutputElement>(null);
   const markerRef = useRef<HTMLDivElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
   // Read by the effect without restarting it (it owns the listeners and the camera).
   const selectedRef = useRef(selected);
   const onSelectRef = useRef(onSelect);
@@ -73,16 +79,24 @@ export function PixelCanvas({
   toolRef.current = tool;
   const strokeRef = useRef(stroke);
   strokeRef.current = stroke;
+  const brushRef = useRef(brush);
+  brushRef.current = brush;
+  const placeCursorRef = useRef<() => void>(() => {});
   const gridRef = useRef(grid);
   const applyGridRef = useRef<() => void>(() => {});
   const boundsRef = useRef(bounds);
   boundsRef.current = bounds;
   const fitRef = useRef<() => void>(() => {});
+  const zoomRef = useRef<{ to(zoom: number): void; step(direction: 'in' | 'out'): void }>({ to() {}, step() {} });
+  // Mirrors the camera zoom for the zoom slider; the camera itself lives in the effect.
+  const [zoom, setZoom] = useState<number | null>(null);
 
   useEffect(() => {
     selectedRef.current = selected;
     placeMarkerRef.current();
   }, [selected]);
+
+  useEffect(() => placeCursorRef.current(), [tool, brush?.size, brush?.shape]);
 
   useEffect(() => {
     gridRef.current = grid;
@@ -93,10 +107,11 @@ export function PixelCanvas({
     const canvas = canvasRef.current;
     const status = statusRef.current;
     const marker = markerRef.current;
+    const cursor = cursorRef.current;
     const context = canvas?.getContext('2d');
     const layer = layerRef.current;
     const layerContext = layer?.getContext('2d');
-    if (!canvas || !status || !marker || !context || !layer || !layerContext) return undefined;
+    if (!canvas || !status || !marker || !cursor || !context || !layer || !layerContext) return undefined;
 
     const images = new TileImageCache(live.source, createTileImage);
     const layerImages = preview ? new TileImageCache(preview, createTileImage, 2048, 'transparent') : null;
@@ -114,10 +129,24 @@ export function PixelCanvas({
     const isFar = () => overview !== undefined && isFarView(controller.current, viewport);
 
     const showStatus = () => {
+      placeCursor();
       const camera = controller.current;
       const position = hovered ?? { x: Math.floor(camera.x), y: Math.floor(camera.y) };
-      status.textContent = `x ${position.x} · y ${position.y} · zoom ×${formatZoom(camera.zoom)}`;
+      status.textContent = `x ${position.x} · y ${position.y}`;
+      setZoom(camera.zoom);
     };
+    // The brush stamp under the pointer, in its colour: what a click covers, at any zoom.
+    const placeCursor = () => {
+      const settings = brushRef.current;
+      cursor.hidden = toolRef.current !== 'brush' || !settings || hovered === null;
+      if (cursor.hidden || !settings || hovered === null) return;
+      const { left, top, side } = brushFootprint(controller.current, viewport, hovered, settings.size, MIN_CURSOR_SIDE);
+      cursor.style.transform = `translate(${left}px, ${top}px)`;
+      cursor.style.width = cursor.style.height = `${side}px`;
+      cursor.dataset.shape = settings.shape;
+      cursor.style.backgroundColor = settings.color;
+    };
+    placeCursorRef.current = placeCursor;
     // One DOM element over the canvas, moved with the camera: never one per pixel.
     const placeMarker = (camera: Camera = controller.current) => {
       const pixel = selectedRef.current;
@@ -177,6 +206,14 @@ export function PixelCanvas({
     applyGridRef.current();
     fitRef.current = () => {
       if (boundsRef.current) controller.moveTo(fitCamera(boundsRef.current, viewport));
+    };
+    // The zoom slider and its buttons zoom around the centre of the screen, like the keyboard.
+    zoomRef.current = {
+      to: (value) => {
+        const camera = controller.current;
+        controller.moveTo(zoomAt(camera, viewport, value / camera.zoom, { x: viewport.width / 2, y: viewport.height / 2 }));
+      },
+      step: (direction) => controller.key(direction === 'in' ? '+' : '-'),
     };
     // A delta repaints only the tiles it touches; a new canvas version repaints everything.
     const unsubscribe = live.subscribe((change) => {
@@ -306,12 +343,14 @@ export function PixelCanvas({
       unsubscribePixels?.();
       unsubscribeOverview?.();
       fitRef.current = () => {};
+      zoomRef.current = { to() {}, step() {} };
       observer.disconnect();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointercancel', onPointerCancel);
       placeMarkerRef.current = () => {};
+      placeCursorRef.current = () => {};
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
@@ -331,7 +370,9 @@ export function PixelCanvas({
       />
       <canvas ref={layerRef} className="pixel-canvas__layer" aria-hidden="true" />
       <div ref={markerRef} className="pixel-canvas__marker" hidden aria-hidden="true" />
+      <div ref={cursorRef} className="pixel-canvas__brush" hidden aria-hidden="true" />
       <output ref={statusRef} className="pixel-canvas__status" aria-live="off" />
+      <ZoomControl zoom={zoom} onZoom={(value) => zoomRef.current.to(value)} onStep={(direction) => zoomRef.current.step(direction)} />
       {bounds && (
         <button
           type="button"

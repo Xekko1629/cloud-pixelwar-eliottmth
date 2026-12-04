@@ -38,6 +38,15 @@ export const BrushIcon = (props: IconProps) => (
   </Stroke>
 );
 
+/** Zoom in and out. */
+export const PlusIcon = (props: IconProps) => (
+  <Stroke {...props}><path d="M12 5v14M5 12h14" /></Stroke>
+);
+
+export const MinusIcon = (props: IconProps) => (
+  <Stroke {...props}><path d="M5 12h14" /></Stroke>
+);
+
 /** Frame everything: four corners. */
 export const FrameIcon = (props: IconProps) => (
   <Stroke {...props}>

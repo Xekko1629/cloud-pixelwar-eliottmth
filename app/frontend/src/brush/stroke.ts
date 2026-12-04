@@ -18,16 +18,21 @@ export interface Point {
 }
 
 /**
- * Offsets of the stamp around the pointer pixel. The stamp spans `size` pixels from
- * -floor((size - 1) / 2): an odd size is centred, an even size has one more pixel to the
- * right and below. Round: pixels whose centre lies in the disc inscribed in the square.
+ * First offset of the stamp around the pointer pixel: an odd size is centred, an even size
+ * has one more pixel to the right and below.
+ */
+// 0 - … rather than -…: no -0 offset at size 1 or 2.
+export const brushStart = (size: number): number => 0 - Math.floor((size - 1) / 2);
+
+/**
+ * Offsets of the stamp around the pointer pixel, `size` pixels wide from brushStart.
+ * Round: pixels whose centre lies in the disc inscribed in the square.
  */
 export function brushOffsets(size: number, shape: BrushShape): Point[] {
   if (!Number.isInteger(size) || size < MIN_BRUSH_SIZE || size > MAX_BRUSH_SIZE) {
     throw new RangeError(`brush size must be ${MIN_BRUSH_SIZE} to ${MAX_BRUSH_SIZE}`);
   }
-  // 0 - … rather than -…: no -0 offset at size 1 or 2.
-  const start = 0 - Math.floor((size - 1) / 2);
+  const start = brushStart(size);
   const centre = start + size / 2;
   const radius = size / 2;
   const offsets: Point[] = [];

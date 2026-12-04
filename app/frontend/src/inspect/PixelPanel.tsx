@@ -1,7 +1,7 @@
 import { PALETTE } from '@pixelwar/shared/grid';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Brush, StrokeStatus } from '../brush/brush';
-import { MAX_BRUSH_SIZE, MIN_BRUSH_SIZE } from '../brush/stroke';
+import { MAX_BRUSH_SIZE, MIN_BRUSH_SIZE, brushOffsets, type BrushShape } from '../brush/stroke';
 import type { CanvasTool } from '../canvas/PixelCanvas';
 import { BrushIcon, CircleIcon, EyeIcon, EyeOffIcon, PointerIcon, SquareIcon } from '../ui/icons';
 import { remainingPixels, type DrawBlock, type DrawFeedback, type PixelInspector } from './inspector';
@@ -57,6 +57,16 @@ export function strokeText(stroke: StrokeStatus): string | null {
     case 'error': return `Trait interrompu après ${stroke.sent} pixels : ${error(stroke.code)}`;
     default: return null;
   }
+}
+
+/** Size of the brush on the grid: its side, or its diameter when round. */
+export const brushSizeText = (size: number, shape: BrushShape): string =>
+  (shape === 'square' ? `${size} × ${size}` : `Ø ${size}`);
+
+/** Grid pixels one click colours, whatever the zoom. */
+export function brushSummary(size: number, shape: BrushShape): string {
+  const pixels = brushOffsets(size, shape).length;
+  return pixels === 1 ? '1 pixel colorié par clic' : `${pixels.toLocaleString('fr-FR')} pixels coloriés par clic`;
 }
 
 // How long the message of an ended action stays: a success briefly, a refusal a bit longer.
@@ -274,11 +284,12 @@ function BrushControls({ brush }: { brush: Brush }) {
   const state = useSyncExternalStore(brush.subscribe, brush.getState);
   const block = brush.block();
   const message = useTransient(strokeText(state.stroke), strokeDelay(state.stroke.status), state.stroke);
+  const summary = useMemo(() => brushSummary(state.size, state.shape), [state.size, state.shape]);
   return (
     <aside className="card" aria-label="Pinceau">
       <label className="card__row" htmlFor="brush-size">
         <span>Taille</span>
-        <output className="card__value" htmlFor="brush-size">{state.size} px</output>
+        <output className="card__value" htmlFor="brush-size">{brushSizeText(state.size, state.shape)}</output>
       </label>
       <input
         id="brush-size"
@@ -288,6 +299,7 @@ function BrushControls({ brush }: { brush: Brush }) {
         value={state.size}
         onChange={(event) => brush.setSize(Number(event.target.value))}
       />
+      <p className="card__note">{summary}</p>
       <div className="segmented" role="radiogroup" aria-label="Forme">
         {SHAPES.map(({ value, label, Icon }) => (
           <button

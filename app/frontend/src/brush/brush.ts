@@ -49,6 +49,19 @@ export interface BrushOptions {
 }
 
 export type BrushBlock = 'paused' | 'quota';
+// One stroke being sent. It goes on after the pointer is up, and after a next stroke has
+// started: a covered pixel is shown at once, so it is always sent, or taken back.
+interface Run {
+  stroke: Stroke;
+  inFlight: number;
+  sent: number;
+  ended: boolean;
+  failed: string | null;
+  // The quota refused part of the stroke before publication (ADR-0017): stop sending.
+  refused: string | null;
+  eventIds: Set<string>;
+  sentPixels: DrawPixel[];
+}
 
 export class Brush {
   private state: BrushState = { size: 4, shape: 'square', stroke: { status: 'idle' } };
@@ -56,16 +69,11 @@ export class Brush {
   private readonly concurrency: number;
   private readonly setTimer: (callback: () => void, ms: number) => unknown;
   private readonly confirmAfterMs: number;
-  private stroke: Stroke | null = null;
-  private strokeId = 0;
+  // Strokes still sending, oldest first: they share the requests in flight.
+  private readonly runs: Run[] = [];
   private inFlight = 0;
-  private sent = 0;
-  private ended = false;
-  private failed: string | null = null;
-  // The quota refused part of the stroke before publication (ADR-0017): stop sending.
-  private refused: string | null = null;
-  private eventIds = new Set<string>();
-  private sentPixels: DrawPixel[] = [];
+  // The stroke the panel reports.
+  private current: Run | null = null;
 
   constructor(private readonly api: ApiClient, private readonly context: BrushContext, options: BrushOptions = {}) {
     this.concurrency = options.concurrency ?? 4;
@@ -98,128 +106,124 @@ export class Brush {
 
   begin(point: Point | null): void {
     if (point === null) return;
+    this.end();
     // The server may allow more (new minute, /admin ratelimit): the next try will know.
     if (this.block() === 'quota') void this.context.recheckQuota?.();
     if (this.block() !== null) return;
-    this.strokeId += 1;
-    this.stroke = new Stroke({
-      color: this.context.color(),
-      size: this.state.size,
-      shape: this.state.shape,
-      grid: this.context.config()?.size ?? null,
-      budget: this.context.remaining() ?? Number.POSITIVE_INFINITY,
-    });
-    // A previous stroke still sending goes on, but no longer reports.
-    this.inFlight = 0;
-    this.sent = 0;
-    this.ended = false;
-    this.failed = null;
-    this.refused = null;
-    this.eventIds = new Set();
-    this.sentPixels = [];
+    const run: Run = {
+      stroke: new Stroke({
+        color: this.context.color(),
+        size: this.state.size,
+        shape: this.state.shape,
+        grid: this.context.config()?.size ?? null,
+        budget: this.context.remaining() ?? Number.POSITIVE_INFINITY,
+      }),
+      inFlight: 0, sent: 0, ended: false, failed: null, refused: null, eventIds: new Set(), sentPixels: [],
+    };
+    this.runs.push(run);
+    this.current = run;
     this.extend(point);
   }
 
   extend(point: Point | null): void {
-    if (!this.stroke || this.ended || point === null) return;
-    const added = this.stroke.moveTo(point);
+    const run = this.current;
+    if (!run || run.ended || point === null) return;
+    const added = run.stroke.moveTo(point);
     // Counted as soon as covered, so that a next stroke never starts on a stale quota.
     this.context.consume?.(added);
-    this.context.preview?.(this.stroke.recent(added));
+    this.context.preview?.(run.stroke.recent(added));
     this.pump();
-    this.report();
+    this.report(run);
   }
 
   /** The pointer is up: send what is left, then group the refusals. */
   end(): void {
-    if (!this.stroke || this.ended) return;
-    this.ended = true;
+    const run = this.current;
+    if (!run || run.ended) return;
+    run.ended = true;
     this.pump();
-    this.report();
+    this.report(run);
   }
 
-  // Sends full batches while the stroke goes on, and the rest once it has ended. After a
-  // failure nothing more is sent.
+  // Sends full batches while a stroke goes on, and the rest once it has ended, older
+  // strokes first. After a failure or a refusal, the rest of that stroke is not sent.
   private pump(): void {
-    const stroke = this.stroke;
-    if (!stroke) return;
-    while (this.failed === null && this.refused === null && this.inFlight < this.concurrency &&
-      (stroke.pending >= DEFAULT_MAX_BATCH_PIXELS || (this.ended && stroke.pending > 0))) {
-      void this.send(stroke.take(), this.strokeId);
+    for (const run of [...this.runs]) {
+      const { stroke } = run;
+      const stopped = run.failed !== null || run.refused !== null;
+      while (!stopped && this.inFlight < this.concurrency &&
+        (stroke.pending >= DEFAULT_MAX_BATCH_PIXELS || (run.ended && stroke.pending > 0))) {
+        void this.send(run, stroke.take());
+      }
+      if (run.ended && run.inFlight === 0 && (stopped || stroke.pending === 0)) this.finish(run);
     }
-    if (this.ended && this.inFlight === 0) this.finish();
   }
 
-  private async send(pixels: ReturnType<Stroke['take']>, id: number): Promise<void> {
+  private async send(run: Run, pixels: DrawPixel[]): Promise<void> {
     this.inFlight += 1;
+    run.inFlight += 1;
     try {
       const accepted = await postPixels(this.api, pixels);
-      if (id !== this.strokeId) return;
-      for (const eventId of accepted.eventIds) this.eventIds.add(eventId);
+      for (const eventId of accepted.eventIds) run.eventIds.add(eventId);
       // Only the first pixels of the request may be granted: the others will never be drawn.
       const granted = pixels.slice(0, accepted.eventIds.length);
-      this.sent += granted.length;
-      this.sentPixels.push(...granted);
+      run.sent += granted.length;
+      run.sentPixels.push(...granted);
       if (accepted.refused) {
         this.context.forget?.(pixels.slice(granted.length));
-        this.refused ??= accepted.refused.reason;
+        run.refused ??= accepted.refused.reason;
       }
     } catch (error) {
-      if (id !== this.strokeId) return;
       if (error instanceof ApiError && error.status === 429) {
         // Refused before publication: certain, unlike a failure. Nothing of it will be drawn.
         this.context.forget?.(pixels);
-        this.refused ??= error.code;
+        run.refused ??= error.code;
       } else {
         // The rest of the stroke is dropped, never sent again automatically: the outcome
         // of a failed request is uncertain (docs/web-proxy.md).
-        this.failed ??= typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : 'network';
+        run.failed ??= typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : 'network';
       }
     } finally {
-      if (id === this.strokeId) this.inFlight -= 1;
+      this.inFlight -= 1;
+      run.inFlight -= 1;
     }
-    if (id !== this.strokeId) return;
     this.pump();
-    this.report();
+    this.report(run);
   }
 
-  private finish(): void {
-    const stroke = this.stroke!;
-    const id = this.strokeId;
-    this.stroke = null;
-    if (this.failed !== null) {
-      this.setStroke({ status: 'error', sent: this.sent, code: this.failed });
+  private finish(run: Run): void {
+    this.runs.splice(this.runs.indexOf(run), 1);
+    // Covered but never sent (failure or refusal): it will not be drawn.
+    const unsent = run.stroke.take(Number.POSITIVE_INFINITY);
+    if (unsent.length > 0) this.context.forget?.(unsent);
+    if (run.failed !== null || run.refused !== null) {
+      this.setStroke(run, run.failed !== null
+        ? { status: 'error', sent: run.sent, code: run.failed }
+        : { status: 'rejected', sent: run.sent, reason: run.refused! });
       void this.context.reloadQuota();
       return;
     }
-    if (this.refused !== null) {
-      this.setStroke({ status: 'rejected', sent: this.sent, reason: this.refused });
-      void this.context.reloadQuota();
-      return;
-    }
-    this.setStroke({ status: 'done', sent: this.sent, limited: stroke.exhausted });
-    if (this.sent === 0) return;
-    const events = this.eventIds;
-    const pixels = this.sentPixels;
-    this.setTimer(() => void this.confirm(id, events, pixels), this.confirmAfterMs);
+    this.setStroke(run, { status: 'done', sent: run.sent, limited: run.stroke.exhausted });
+    if (run.sent > 0) this.setTimer(() => void this.confirm(run), this.confirmAfterMs);
   }
 
-  private async confirm(id: number, events: Set<string>, pixels: DrawPixel[]): Promise<void> {
+  private async confirm(run: Run): Promise<void> {
     const quota = await this.context.reloadQuota();
     const rejection = quota?.lastRejection;
-    if (!rejection || !events.has(rejection.eventId)) return;
+    if (!rejection || !run.eventIds.has(rejection.eventId)) return;
     // Part of the stroke was refused: what is not on the canvas by now will not come.
-    this.context.forget?.(pixels);
-    if (id === this.strokeId) this.setStroke({ status: 'rejected', sent: this.sent, reason: rejection.reason });
+    this.context.forget?.(run.sentPixels);
+    this.setStroke(run, { status: 'rejected', sent: run.sent, reason: rejection.reason });
   }
 
-  private report(): void {
-    if (!this.stroke) return;
-    this.setStroke({ status: this.ended ? 'sending' : 'drawing', sent: this.sent, covered: this.stroke.count });
+  private report(run: Run): void {
+    if (!this.runs.includes(run)) return;
+    this.setStroke(run, { status: run.ended ? 'sending' : 'drawing', sent: run.sent, covered: run.stroke.count });
   }
 
-  private setStroke(stroke: StrokeStatus): void {
-    this.update({ stroke });
+  // Only the latest stroke reports; an older one finishes silently.
+  private setStroke(run: Run, stroke: StrokeStatus): void {
+    if (run === this.current) this.update({ stroke });
   }
 
   private update(patch: Partial<BrushState>): void {
