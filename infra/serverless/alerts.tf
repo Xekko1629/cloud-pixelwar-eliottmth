@@ -78,7 +78,7 @@ locals {
   # ADR-0018, limits 1 and 6: Pub/Sub can refuse pushes to a shard before its container
   # (500/503 that Cloud Run never logs nor counts). Only push_request_count shows them. A few
   # during a cold start are expected; more than 1 per second for 2 minutes slows the drawing
-  # (each refused pixel waits 10 to 60 s) and pushes pixels toward the DLQ.
+  # (each refused pixel waits 1 to 10 s) and pushes pixels toward the DLQ.
   draw_shard_alerts = local.draw_shards_enabled ? {
     draw_shard_push_refusals = {
       name     = "Livraisons push refusées vers un draw-shard"
@@ -87,7 +87,7 @@ locals {
       EOT
       duration = "120s"
       content  = <<-EOT
-        Pub/Sub reçoit des refus (500, 503, 429) en livrant à un draw-shard : les pixels sont relivrés 10 à 60 s plus tard, et partent en DLQ après 20 tentatives.
+        Pub/Sub reçoit des refus (500, 503, 429) en livrant à un draw-shard : les pixels sont relivrés 1 à 10 s plus tard, et partent en DLQ après 100 tentatives.
 
         1. Vérifier dans Cloud Run si le service `draw-shard-<i>` les voit (requêtes, logs). Sinon, c'est la limite n° 1 de l'ADR-0018 : une seule instance qui reçoit environ 1 000 requêtes par seconde.
         2. Voir l'âge du plus vieux message de l'abonnement et l'alerte « Nouveaux messages en DLQ ».
@@ -123,6 +123,51 @@ resource "google_monitoring_alert_policy" "application" {
     mime_type = "text/markdown"
     subject   = "Pixel War ${var.environment} : ${each.value.name}"
     content   = each.value.content
+  }
+}
+
+resource "google_monitoring_alert_policy" "draw_shard_invalid" {
+  count = local.draw_shards_enabled ? 1 : 0
+
+  project               = var.project_id
+  display_name          = "Lot invalide reçu par un draw-shard (${var.environment})"
+  combiner              = "OR"
+  severity              = "WARNING"
+  notification_channels = data.terraform_remote_state.foundation.outputs.alert_notification_channels
+  user_labels           = local.labels
+
+  conditions {
+    display_name = "Message draw.shard.invalid"
+
+    # Cloud Run answers 400 without a 5xx, so the generic error alert never sees an invalid
+    # batch (bad JSON, too many events, oversized base64). Each match is already an anomaly:
+    # the publisher and the draw-shard protocol disagree.
+    condition_matched_log {
+      filter = <<-EOT
+        resource.type="cloud_run_revision"
+        resource.labels.service_name=~"^draw-shard-"
+        jsonPayload.event_type="draw.shard.invalid"
+      EOT
+    }
+  }
+
+  alert_strategy {
+    notification_rate_limit {
+      period = "300s"
+    }
+    auto_close = "1800s"
+  }
+
+  documentation {
+    mime_type = "text/markdown"
+    subject   = "Pixel War ${var.environment} : un draw-shard refuse des messages"
+    content   = <<-EOT
+      Un draw-shard a répondu 400 `draw.shard.invalid` : il n'a pas pu lire un message (JSON invalide, lot trop gros ou événement mal formé). Le message sera relivré puis finira en DLQ si le producteur ne change pas.
+
+      1. Chercher `draw.shard.invalid` dans les logs du service `draw-shard-<i>` : le champ `reason` et la taille du message donnent la cause.
+      2. Vérifier la version du web-proxy ou du producteur : un lot de plus de 100 événements, ou dont le corps base64 dépasse la limite du parseur, est refusé.
+      3. Après correction, rejouer les messages de la DLQ seulement si nécessaire : le lot invalide ne sera pas appliqué.
+    EOT
   }
 }
 

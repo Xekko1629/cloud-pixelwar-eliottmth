@@ -50,7 +50,7 @@
   et Pub/Sub relivre. Un arrêt d'instance avant le commit ne perd rien.
 - Refus volontaires acquittés : `expired`, `paused`, `out_of_bounds`, `tile_full` (près
   de la limite de 1 Mio par document).
-- Une DLQ par shard après 20 livraisons.
+- Une DLQ par shard après 100 livraisons (`retryPolicy` 1 s / 10 s).
 
 ### 4. Discord, puis bascule complète (02/12/2026)
 
@@ -77,14 +77,16 @@ expirent.
   plus toutes les 10 s.
 - **Traçabilité** (02/12, sujet §4) : chaque ligne `draw.shard.batch` liste les
   `correlation_ids` distincts du lot (100 au plus, les autres comptés dans
-  `correlation_ids_omitted`) ; `draw.shard.failed` porte le `correlation_id` du message.
+  `correlation_ids_omitted`) et `queue_depth`, le nombre de pixels encore en file à la
+  fin du lot ; `draw.shard.failed` porte le `correlation_id` du message.
   Un trait web se retrouve ainsi jusqu'à son écriture : `jsonPayload.correlation_ids:"<id>"`.
 - **Nouveau motif** `tile_full` côté `discord-notifier` (tuile proche de 1 Mio).
 - **Grafana** : les 4 requêtes des panneaux File, Refus et Instances passent de
   `="draw-worker"` à `=~"draw-worker|draw-shard-.*"` (l'historique reste visible) ; les
   métriques OTel ci-dessus sont reprises à l'identique.
-- **Alerte** : « Livraisons push refusées vers un draw-shard », sur `push_request_count`
-  hors `ack`, plus de 1 par seconde sur 5 minutes pendant 2 minutes (limites n° 1 et 6).
+- **Alertes** : « Livraisons push refusées vers un draw-shard », sur `push_request_count`
+  hors `ack`, plus de 1 par seconde sur 5 minutes pendant 2 minutes (limites n° 1 et 6) ;
+  et une alerte sur `draw.shard.invalid`, car un `400` n'apparaît pas dans les 5xx.
 
 ### 5. Nombre de shards : estimation (02/12/2026, non mesurée au-delà de 4)
 

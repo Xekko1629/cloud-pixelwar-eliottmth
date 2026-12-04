@@ -39,10 +39,12 @@ pixel par message : le parseur du shard garde ce chemin.
 
 ## Déploiement dev
 
-Aucun changement Terraform n'est nécessaire : `web-proxy` et `draw-shard` sont
-reconstruits depuis le code de la branche. Lancer le workflow **Deploy** sur
-`feature/web-proxy-batching` (il ne déploie que dev sur `workflow_dispatch`), puis
-vérifier que les révisions `web-proxy` et `draw-shard-*` sont bien celles du commit.
+Aucun changement Terraform n'est nécessaire pour le batching lui-même :
+`web-proxy` et `draw-shard` sont reconstruits depuis le code de la branche. L'alerte
+`draw.shard.invalid` ajoutée avec l'observabilité demande en revanche un apply de
+`infra/serverless`. Lancer le workflow **Deploy** sur `feature/web-proxy-batching` (il
+ne déploie que dev sur `workflow_dispatch`), puis vérifier que les révisions
+`web-proxy` et `draw-shard-*` sont bien celles du commit.
 
 Le chemin batch est actif dès que `GOOGLE_CLOUD_PROJECT`, `PIXEL_DRAW_TOPIC` et
 `DRAW_SHARDS` sont configurés, comme avant. Pour revenir au comportement unitaire,
@@ -101,7 +103,11 @@ batching, contrairement à `loadtest publish`/`coldburst` qui publient directeme
   plusieurs corrélations, mais le `traceparent` reste celui de la requête qui a publié.
 - `MAX_DRAW_BATCH_EVENTS = 100` pour rester sous la limite de corps du push
   (`MAX_PUSH_BYTES = 128 Kio`, données base64 ≤ 64 Kio).
+- Les logs `web.proxy.published` portent `pixels_requested`, `pixels_granted`,
+  `pixels_refused`, `messages`, `shards` et `message_ids` ; un refus partiel de quota
+  produit aussi `web.proxy.partially_refused`. La ligne `draw.shard.batch` porte
+  `queue_depth`, le nombre de pixels encore en file quand le lot se termine.
 - Pas de métrique dédiée au nombre de messages regroupés : se fier à
-  `push_request_count` et aux logs `draw.shard.batch`.
+  `push_request_count` et à ces logs.
 - Le test de charge ne simule pas encore plusieurs requêtes concurrentes regroupées
   dans une même fenêtre ; c'est volontaire pour ce premier prototype.

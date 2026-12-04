@@ -19,10 +19,14 @@ it('links logs to the active sampled trace without spreading unknown fields', ()
     traceId: '0123456789abcdef0123456789abcdef', spanId: '0123456789abcdef', traceFlags: TraceFlags.SAMPLED,
   });
   const log = createLogger({ serviceName: 'worker', projectId: 'test-project', activeContext: () => active, write });
-  const fields = { event_type: 'pixel-draw', user_id: '123', token: 'must-not-appear' };
+  const fields = {
+    event_type: 'pixel-draw', user_id: '123', token: 'must-not-appear',
+    pixels_requested: 3, pixels_granted: 2, pixels_refused: 1, messages: 1, shards: 1, message_ids: ['m-1'],
+  };
   log('WARNING', 'Expected rejection', fields);
   expect(JSON.parse(write.mock.calls[0][0])).toMatchObject({
     correlation_id: 'corr-1', event_type: 'pixel-draw', user_id: '123',
+    pixels_requested: 3, pixels_granted: 2, pixels_refused: 1, messages: 1, shards: 1, message_ids: ['m-1'],
     'logging.googleapis.com/trace': 'projects/test-project/traces/0123456789abcdef0123456789abcdef',
     'logging.googleapis.com/spanId': '0123456789abcdef',
     'logging.googleapis.com/trace_sampled': true,

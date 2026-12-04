@@ -160,9 +160,9 @@ aléatoire entre 0 et min(400, 25 × 2ⁿ⁻¹) ms : au pire environ 2,4 s d'att
 Elle reprend les mêmes codes d'erreur que le SDK ; une erreur métier n'est jamais rejouée.
 Les deux chemins (pixel seul et groupe) l'utilisent.
 
-**20 livraisons avant la DLQ.** Un refus `429` de Cloud Run compte comme une livraison :
+**100 livraisons avant la DLQ.** Un refus `429` de Cloud Run compte comme une livraison :
 à 56 instances, 1 961 pixels sont partis en DLQ après 10 livraisons (27/11, 13:13–13:23
-UTC). Avec 20, le délai total peut dépasser les 15 minutes du token Discord : le pixel
+UTC). Avec 100, le délai total peut dépasser les 15 minutes du token Discord : le pixel
 est quand même posé, seule la réponse Discord est sautée (`discord-notifier` acquitte un
 token expiré).
 
@@ -202,7 +202,7 @@ réservée) compte toutes les sources.
   l'autre : une transaction plus petite valide plus vite, donc se heurte moins (dev,
   28/11 15:10 : 9 groupes de 128 refusés, 1 152 pixels relivrés). Une moitié encore en
   contention n'est pas recoupée : tous ses pixels répondent `503` d'un coup ; Pub/Sub les
-  relivre plus tard, étalés par son délai de 10 à 60 s, et l'instance passe au groupe
+  relivre plus tard, étalés par son délai de 1 à 10 s, et l'instance passe au groupe
   suivant. Au pire, un groupe occupe donc l'instance pendant trois transactions.
 
 Logs d'un groupe, une ligne par transaction (pas par pixel) :

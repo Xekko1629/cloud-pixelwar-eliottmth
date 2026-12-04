@@ -56,7 +56,8 @@ describe('pixel-draw-web publisher', () => {
     const pixels = [{ x: 0, y: 0, color: 1 }, { x: 1e9, y: 1e9, color: 2 }, { x: 5000, y: 5000, color: 3 }];
     const { events } = webDrawEvents(pixels, { uid: '423456789012345678', name: 'Synthetic user' }, 0);
     const attributes = { correlation_id: events[0]!.correlation_id, traceparent: `00-${'1'.repeat(32)}-${'2'.repeat(16)}-01` };
-    await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 4, { topic } as unknown as PubSub)(events, attributes);
+    const first = await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 4, { topic } as unknown as PubSub)(events, attributes);
+    expect(first).toEqual({ messageIds: expect.any(Array), messages: new Set(pixels.map((pixel) => drawShardOf(pixel.x, pixel.y, 4))).size, shards: new Set(pixels.map((pixel) => drawShardOf(pixel.x, pixel.y, 4))).size });
     expect(topic).toHaveBeenCalledWith('pixel-draw-web', { batching: { maxMessages: 100, maxMilliseconds: 10 }, gaxOpts: { timeout: 5000, retry: null } });
     const messages = publishMessage.mock.calls.map(([message]) => ({ ...message, body: JSON.parse(message.data.toString('utf8')) }));
     expect(messages).toHaveLength(new Set(pixels.map((pixel) => drawShardOf(pixel.x, pixel.y, 4))).size);
@@ -69,8 +70,9 @@ describe('pixel-draw-web publisher', () => {
     publishMessage.mockClear();
     const many = webDrawEvents(Array.from({ length: MAX_DRAW_BATCH_EVENTS + 1 }, () => ({ x: 0, y: 0, color: 1 })),
       { uid: '423456789012345678', name: 'Synthetic user' }, 0);
-    await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 1, { topic } as unknown as PubSub)(many.events,
+    const second = await createBatchDrawPublisher('demo-pixelwar-test', 'pixel-draw-web', 1, { topic } as unknown as PubSub)(many.events,
       { correlation_id: many.correlation_id, traceparent: attributes.traceparent });
+    expect(second).toEqual({ messageIds: ['1', '1'], messages: 2, shards: 1 });
     expect(publishMessage).toHaveBeenCalledTimes(2);
     expect(publishMessage.mock.calls.map(([message]) => JSON.parse(message.data.toString('utf8')).events.length)).toEqual([MAX_DRAW_BATCH_EVENTS, 1]);
   });

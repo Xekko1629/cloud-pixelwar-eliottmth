@@ -5,7 +5,20 @@ export type Severity = 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
 export interface LogFields {
   event_type?: string;
   user_id?: string;
+  reason?: string;
+  pixels_requested?: number;
+  pixels_granted?: number;
+  pixels_refused?: number;
+  messages?: number;
+  shards?: number;
+  message_ids?: readonly string[];
+  batch_id?: string;
 }
+
+/** Only these optional fields are copied: a log call never spreads a request or an Error. */
+const SAFE_LOG_FIELDS = [
+  'reason', 'pixels_requested', 'pixels_granted', 'pixels_refused', 'messages', 'shards', 'message_ids', 'batch_id',
+] as const;
 
 export interface LoggerOptions {
   serviceName: string;
@@ -44,6 +57,9 @@ export function createLogger(options: LoggerOptions) {
     };
     Object.assign(record, logContextFields(active, options.projectId));
     // Only known fields: never spread a request, message, token or Error object.
+    for (const key of SAFE_LOG_FIELDS) {
+      if (fields[key] !== undefined) record[key] = fields[key];
+    }
     write(`${JSON.stringify(record)}\n`);
   };
 }

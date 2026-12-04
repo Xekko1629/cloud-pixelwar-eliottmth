@@ -1,10 +1,10 @@
 import type { HttpFunction } from '@google-cloud/functions-framework';
 import { GATEWAY_USERINFO_HEADER, gatewayIdentity } from '@pixelwar/shared/gateway';
-import { createLogger } from '@pixelwar/shared/observability/logger';
+import { createLogger, type LogFields } from '@pixelwar/shared/observability/logger';
 import { createFunctionTelemetry, type FunctionTelemetry } from '@pixelwar/shared/observability/function';
 import { InvalidDrawRequest, MAX_BODY_BYTES, parseDrawBody, webDrawEvents } from './request';
 import { shardCount } from '@pixelwar/shared/grid';
-import { createBatchDrawPublisher, createDrawPublisher, type PublishDraw, type PublishDrawBatch } from './publisher';
+import { createBatchDrawPublisher, createDrawPublisher, type BatchPublishResult, type PublishDraw, type PublishDrawBatch } from './publisher';
 import { createQuotaClient, type ReserveQuota } from './quota';
 
 const ROUTE = '/api/pixels';
@@ -37,7 +37,7 @@ export function createWebProxyHandler(options: Options): HttpFunction {
     } : undefined,
   });
   // The reason is a fixed code: never the body, the identity header or the pixels.
-  const refuse = (reason: string) => log('WARNING', 'Web draw request refused.', { event_type: `web.proxy.refused.${reason}` });
+  const refuse = (reason: string, fields: LogFields = {}) => log('WARNING', 'Web draw request refused.', { event_type: `web.proxy.refused.${reason}`, ...fields });
 
   return async (req, res): Promise<void> => {
     res.set('Cache-Control', 'no-store');
@@ -84,9 +84,23 @@ export function createWebProxyHandler(options: Options): HttpFunction {
       res.status(503).json({ error: 'quota_unavailable' }); return;
     }
     if (reservation.granted === 0) {
-      refuse(reservation.reason ?? 'insufficient_quota');
+      refuse(reservation.reason ?? 'insufficient_quota', {
+        reason: reservation.reason ?? 'insufficient_quota',
+        pixels_requested: stroke.events.length,
+        pixels_granted: 0,
+        pixels_refused: reservation.refused,
+      });
       if (reservation.retry_after_seconds !== null) res.set('Retry-After', String(reservation.retry_after_seconds));
       res.status(429).json({ error: reservation.reason, retry_after_seconds: reservation.retry_after_seconds }); return;
+    }
+    if (reservation.refused) {
+      log('WARNING', 'Web stroke partially refused.', {
+        event_type: 'web.proxy.partially_refused',
+        reason: reservation.reason ?? 'insufficient_quota',
+        pixels_requested: stroke.events.length,
+        pixels_granted: reservation.granted,
+        pixels_refused: reservation.refused,
+      });
     }
     const events = stroke.events.slice(0, reservation.granted);
     const publish = options.publish;
@@ -98,13 +112,23 @@ export function createWebProxyHandler(options: Options): HttpFunction {
         operation.outcome('error', 'publish');
         const attributes = operation.attributes();
         // Wait for every publication, failed or not: no work may remain after the response.
-        if (publishBatch) await publishBatch(events, attributes);
+        let published: BatchPublishResult | undefined;
+        if (publishBatch) published = await publishBatch(events, attributes);
         else {
           const results = await Promise.allSettled(events.map((event) => publish!(event, attributes)));
           if (results.some((result) => result.status === 'rejected')) throw new Error('Publication failed');
         }
         operation.outcome('published');
-        operation.log('INFO', 'Web stroke published.', 'web.proxy.published');
+        // The batch result says how many Pub/Sub messages and shards one stroke really used;
+        // without it, the single path publishes one message per granted pixel.
+        log('INFO', 'Web stroke published.', {
+          event_type: 'web.proxy.published',
+          pixels_requested: stroke.events.length,
+          pixels_granted: reservation.granted,
+          pixels_refused: reservation.refused ?? 0,
+          messages: published?.messages ?? events.length,
+          ...(published ? { shards: published.shards, message_ids: published.messageIds } : {}),
+        });
       }, 'web.pixels.draw');
     } catch {
       // Never log the SDK Error: it may carry the message. Some pixels may already be published,
