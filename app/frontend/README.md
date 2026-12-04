@@ -101,7 +101,12 @@ ont jusqu'à une minute de retard et regroupent les détails (4 × 4 pixels au n
   par-dessus les images, un pixel d'écran au moins. Le worker reconstruit les images chaque
   minute : une image affichée depuis plus de 2 minutes est redemandée au prochain dessin de
   la toile (déplacement ou delta), jamais par minuterie. Un pixel reçu cesse d'être peint
-  par-dessus quand une image demandée au moins 3 minutes après lui est arrivée.
+  par-dessus quand une image demandée au moins 3 minutes après lui est arrivée. La réponse
+  de `/api/overview` reste 5 minutes dans le cache du navigateur : tant que la même URL
+  revient, le navigateur ressert la même image, qui est donc datée de la première
+  demande de cette URL, pas de la dernière. Sinon les pixels récents disparaîtraient de la
+  vue éloignée jusqu'à un nouveau zoom. Au plus 250 000 pixels reçus sont gardés (un clic
+  de pinceau de taille 100 en fait 10 000).
 - **« Tout le dessin »** : le bouton en haut à droite de la toile cadre la zone peinte (`config/global.bounds`),
   avec une marge, dans les limites du zoom.
 

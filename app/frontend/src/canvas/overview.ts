@@ -54,10 +54,16 @@ export function cellArea(level: OverviewLevel, cx: number, cy: number): Bounds {
 }
 
 /** Loads one image: null when the area is empty (no object behind the signed URL). */
-export type OverviewLoader = (level: OverviewLevel, cx: number, cy: number) => Promise<CanvasImageSource | null>;
+// source: where the image comes from (its signed URL). The same source gives back the same
+// image, even asked again later: the browser keeps it in memory.
+export type OverviewLoader = (level: OverviewLevel, cx: number, cy: number) =>
+  Promise<{ image: CanvasImageSource | null; source: string }>;
 
 interface Cell {
   image: CanvasImageSource | null;
+  source: string | null;
+  // When the shown image was first asked: what it holds is at least that old.
+  since: number;
   at: number;
   failed: boolean;
   loading: boolean;
@@ -127,14 +133,18 @@ export class OverviewImages {
   private request(level: OverviewLevel, cx: number, cy: number, id: string, previous: Cell | undefined): void {
     const at = this.now();
     // The previous image stays shown until the new one is there.
-    const cell: Cell = { image: previous?.image ?? null, at, failed: false, loading: true };
+    const cell: Cell = {
+      image: previous?.image ?? null, source: previous?.source ?? null, since: previous?.since ?? at, at, failed: false, loading: true,
+    };
     this.cells.set(id, cell);
     const generation = this.generation;
     const current = () => generation === this.generation && this.cells.get(id) === cell;
-    this.load(level, cx, cy).then((image) => {
+    this.load(level, cx, cy).then(({ image, source }) => {
       if (!current()) return;
-      Object.assign(cell, { image, loading: false });
-      for (const listener of this.listeners) listener(cellArea(level, cx, cy), at);
+      // Same source: the browser gives the image it already has, not a newer rendering.
+      const since = source === cell.source ? cell.since : at;
+      Object.assign(cell, { image, source, since, loading: false });
+      for (const listener of this.listeners) listener(cellArea(level, cx, cy), since);
     }, () => {
       if (current()) Object.assign(cell, { failed: true, loading: false });
     });
@@ -155,7 +165,8 @@ export interface RecentPixel {
 export class RecentPixels {
   private readonly pixels = new Map<string, RecentPixel>();
 
-  constructor(private readonly capacity = 100_000) {}
+  // A size-100 brush click adds 10 000 pixels.
+  constructor(private readonly capacity = 250_000) {}
 
   get size(): number {
     return this.pixels.size;
