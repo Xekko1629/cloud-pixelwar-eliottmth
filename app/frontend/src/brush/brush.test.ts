@@ -173,7 +173,7 @@ describe('Brush', () => {
 });
 
 describe('Brush and the quota', () => {
-  it('counts the covered pixels at once, and takes back the preview of a refused stroke', async () => {
+  it('counts the pixels when sent, and takes back the preview of a refused stroke', async () => {
     const { brush, context, timers, setQuota } = setup();
     const consume = vi.fn();
     const forget = vi.fn();
@@ -182,13 +182,31 @@ describe('Brush and the quota', () => {
     brush.setSize(2);
     brush.begin({ x: 0, y: 0 });
     brush.extend({ x: 1, y: 0 });
-    expect(consume.mock.calls.map(([n]) => n)).toEqual([4, 2]);
+    // Covered, not sent yet: the server will charge them to the minute they reach it.
+    expect(consume).not.toHaveBeenCalled();
+    expect(brush.unsent).toBe(6);
     brush.end();
+    expect(consume.mock.calls.map(([n]) => n)).toEqual([6]);
+    expect(brush.unsent).toBe(0);
     await flush();
     setQuota({ limitPerMinute: 20, usedPixels: 20, remainingPixels: 0, resetAt: new Date(), lastRejection: { eventId: 'e-0', reason: 'rate_limit', at: new Date() } });
     timers[0]!();
     await flush();
     expect(forget).toHaveBeenCalledTimes(1);
     expect(forget.mock.calls[0]![0]).toHaveLength(6);
+  });
+
+  it('leaves room for what an earlier stroke has yet to send', async () => {
+    const { brush, bodies } = setup({ remaining: 12_000 });
+    brush.setSize(100);
+    // 10 000 pixels: 4 requests leave, 8 000 pixels wait their turn.
+    brush.begin({ x: 0, y: 0 });
+    brush.end();
+    expect(brush.unsent).toBe(8000);
+    brush.begin({ x: 1000, y: 0 });
+    brush.end();
+    await flush(100);
+    expect(bodies.reduce((sum, b) => sum + b.pixels.length, 0)).toBe(14_000);
+    expect(brush.getState().stroke).toEqual({ status: 'done', sent: 4000, limited: true });
   });
 });

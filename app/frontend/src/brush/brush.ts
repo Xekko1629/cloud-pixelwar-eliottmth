@@ -37,7 +37,8 @@ export interface BrushContext {
   preview?(pixels: readonly DrawPixel[]): void;
   // Takes back the preview of a refused stroke.
   forget?(pixels: readonly DrawPixel[]): void;
-  // Counts the pixels sent against the known quota, before /api/state sees them.
+  // Counts the pixels sent against the known quota, before /api/state sees them. Counted
+  // when sent, not when covered: the server charges them to the minute they reach it.
   consume?(count: number): void;
 }
 
@@ -97,11 +98,22 @@ export class Brush {
     this.update({ shape });
   }
 
+  /** Pixels covered and not sent yet: they will count in the minute they are sent. */
+  get unsent(): number {
+    return this.runs.reduce((sum, run) => sum + run.stroke.pending, 0);
+  }
+
   /** Why a stroke cannot start now, or null. */
   block(): BrushBlock | null {
     if (this.context.config()?.paused) return 'paused';
-    if (this.context.remaining() === 0) return 'quota';
+    if (this.available() === 0) return 'quota';
     return null;
+  }
+
+  // The known quota, less what earlier strokes have yet to send.
+  private available(): number | null {
+    const remaining = this.context.remaining();
+    return remaining === null ? null : Math.max(0, remaining - this.unsent);
   }
 
   begin(point: Point | null): void {
@@ -116,7 +128,7 @@ export class Brush {
         size: this.state.size,
         shape: this.state.shape,
         grid: this.context.config()?.size ?? null,
-        budget: this.context.remaining() ?? Number.POSITIVE_INFINITY,
+        budget: this.available() ?? Number.POSITIVE_INFINITY,
       }),
       inFlight: 0, sent: 0, ended: false, failed: null, refused: null, eventIds: new Set(), sentPixels: [],
     };
@@ -129,8 +141,6 @@ export class Brush {
     const run = this.current;
     if (!run || run.ended || point === null) return;
     const added = run.stroke.moveTo(point);
-    // Counted as soon as covered, so that a next stroke never starts on a stale quota.
-    this.context.consume?.(added);
     this.context.preview?.(run.stroke.recent(added));
     this.pump();
     this.report(run);
@@ -162,6 +172,7 @@ export class Brush {
   private async send(run: Run, pixels: DrawPixel[]): Promise<void> {
     this.inFlight += 1;
     run.inFlight += 1;
+    this.context.consume?.(pixels.length);
     try {
       const accepted = await postPixels(this.api, pixels);
       for (const eventId of accepted.eventIds) run.eventIds.add(eventId);

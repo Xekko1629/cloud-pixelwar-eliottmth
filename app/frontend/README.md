@@ -196,9 +196,15 @@ la page :
   encore arrivé (« 1 240 en attente »), aperçu affiché ou masqué. Il descend au fil des
   deltas et disparaît à zéro.
 - **Quota et refus** : chaque pixel couvert est **décompté tout de suite** du quota
-  affiché (`PixelInspector.consume`), car `/api/state` ne le voit qu'une fois traité par
-  le worker : deux traits rapides ne croient donc pas avoir tout le quota. Le trait
-  s'arrête au quota restant, et rien n'est dessiné ni envoyé au-delà. Chaque lecture de
+  affiché, avant que `/api/state` ne le voie : deux traits rapides ne croient donc pas
+  avoir tout le quota. Le compte local (`PixelInspector.consume`) se fait à l'envoi de
+  chaque requête, car le serveur impute un pixel à la minute où il le reçoit ; entre-temps
+  les pixels couverts non envoyés (`Brush.unsent`) sont retirés du quota affiché et du
+  quota d'un nouveau trait. Ainsi, un gros trait qui finit d'envoyer après le changement
+  de minute ne fait pas croire au trait suivant qu'il a tout le quota de la nouvelle
+  minute. Le trait s'arrête au quota restant, et rien n'est dessiné ni envoyé au-delà.
+  Un pixel que le serveur refuse quand même (quota consommé ailleurs, depuis Discord ou
+  un autre onglet) est retiré de l'aperçu : il ne sera jamais dessiné. Chaque lecture de
   `/api/state` recale sur le chiffre du serveur (dessins faits depuis Discord compris),
   et c'est lui qui décide. Quand le quota connu est à 0, chaque nouvel essai (clic sur
   « Poser le pixel » ou début de trait) et chaque retour sur l'onglet relisent
